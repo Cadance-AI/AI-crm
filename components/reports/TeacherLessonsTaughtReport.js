@@ -7,7 +7,7 @@ import { cn, formatDate } from '@/lib/utils'
 import { useReportTimezone } from '@/lib/reports/ReportTimezoneContext'
 
 const TYPE_ORDER = ['intro', 'private', 'group', 'todo']
-const VIEW_STORAGE_KEY = 'report-view:teacher-performance'
+const VIEW_STORAGE_KEY = 'report-view:teacher-performance:v2'
 
 const TYPE_META = {
   intro: { label: 'Intro', short: 'Intro' },
@@ -59,7 +59,7 @@ function customerCount(byType, key) {
 }
 
 function usePersistedView() {
-  const [view, setView] = useState('type')
+  const [view, setView] = useState('service')
 
   useEffect(() => {
     try {
@@ -84,8 +84,8 @@ function usePersistedView() {
 
 function ViewToggle({ view, onChange }) {
   const options = [
-    { value: 'type', label: 'By type' },
     { value: 'service', label: 'By service' },
+    { value: 'type', label: 'By type' },
   ]
 
   return (
