@@ -109,7 +109,7 @@ const navItems = [
       { name: 'Document Library', href: '/settings/documents' },
       { name: 'Setup', href: '/settings/setup' },
       { name: 'Integrations', href: '/settings/integrations' },
-      { name: 'Billing', href: '/settings/billing' },
+      { name: 'Account & Billing', href: '/settings/billing' },
       { name: 'Gift Certificates', href: '/gift-certificates' },
       { name: 'Activity Log', href: '/settings/activity-log' },
     ],

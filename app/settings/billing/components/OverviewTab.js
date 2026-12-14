@@ -15,7 +15,7 @@ function paymentTypeBadge(type) {
 // Studios vary on what they charge back when a customer's cheque bounces — this
 // is the studio's own setting (Organisation.billingSettings.bouncedCheckFee),
 // not a fixed amount, so it's editable here rather than baked into the backend.
-function BouncedCheckFeeSettings() {
+export function BouncedCheckFeeSettings() {
   const [fee, setFee] = useState('')
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
