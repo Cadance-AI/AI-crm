@@ -34,17 +34,49 @@ function SummaryLine({ summary }) {
   )
 }
 
+const LESSON_TYPE_PLURAL = { private: 'privates', coaching: 'coachings', group: 'groups', party: 'parties' }
+
+/** "5 groups · 2 parties": every type after the headline one, counts left only. */
+function otherLessonsLeft(byType) {
+  return byType.slice(1).map((t) => `${t.remaining} ${t.unit}`).join(' · ')
+}
+
+/** Headline type (privates when the package has them) as "4 of 5 privates". */
+function leadLessonsLeft(lead) {
+  return `${lead.remaining} of ${lead.total} ${LESSON_TYPE_PLURAL[lead.type] || 'lessons'}`
+}
+
+const LESSON_TYPE_TITLE = { private: 'Privates', coaching: 'Coaching', group: 'Groups', party: 'Parties' }
+
+/** One row per lesson type: name and "4 / 5". Privates lead. */
 function LessonsMeter({ remaining }) {
   if (!remaining || typeof remaining !== 'object') return null
-  const used = remaining.total - remaining.remaining
+  const types = remaining.byType?.length ? remaining.byType : [{ type: 'lessons', ...remaining }]
   return (
-    <div className="mt-2">
-      <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted" aria-hidden>
-        <div className="h-full bg-primary" style={{ width: `${(used / Math.max(1, remaining.total)) * 100}%` }} />
-      </div>
-      <p className="mt-1 text-xs text-muted-foreground">
-        {remaining.remaining} of {remaining.total} lessons left
-      </p>
+    <div className="mt-3 border-t pt-3">
+      <p className="mb-1.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Lessons left</p>
+      <dl className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-1 text-xs">
+        {types.map((t, i) => (
+          <Fragment key={t.type}>
+            <dt className={i === 0 ? 'font-medium' : 'text-muted-foreground'}>{LESSON_TYPE_TITLE[t.type] || 'Lessons'}</dt>
+            <dd className={cn('text-right tabular-nums', i === 0 ? 'font-medium' : 'text-muted-foreground')}>
+              {t.remaining} / {t.total}
+            </dd>
+          </Fragment>
+        ))}
+      </dl>
+    </div>
+  )
+}
+
+function LessonsLeftCell({ row }) {
+  const byType = row.lessonsLeftByType || []
+  if (!byType.length) return row.lessonsRemaining
+  const others = otherLessonsLeft(byType)
+  return (
+    <div>
+      <div className="whitespace-nowrap">{leadLessonsLeft(byType[0])}</div>
+      {others && <div className="whitespace-nowrap text-xs text-muted-foreground">{others}</div>}
     </div>
   )
 }
@@ -178,7 +210,7 @@ function ProgressionTable({ rows, tz, totalCount }) {
                       </TableCell>
                       <TableCell className={cn(reportTableCellClass, 'max-w-64 truncate')} title={r.teachers}>{r.teachers || '—'}</TableCell>
                       <TableCell className={cn(reportTableCellClass, 'text-right tabular-nums')}>{r.timeToLatestStep}</TableCell>
-                      <TableCell className={cn(reportTableCellClass, 'text-right tabular-nums')}>{r.lessonsRemaining}</TableCell>
+                      <TableCell className={cn(reportTableCellClass, 'text-right tabular-nums')}><LessonsLeftCell row={r} /></TableCell>
                     </TableRow>
                     {isOpen && (
                       <TableRow className="hover:bg-transparent">
