@@ -6,6 +6,7 @@ import { Search, PhoneCall, Trash2, Info, RefreshCw, Clock, User, Bot, X, Slider
 import SuccessEvaluationDisplay from '@/components/ai-calling/SuccessEvaluationDisplay'
 import AiCallRecordingPlayer from '@/components/ai-calling/AiCallRecordingPlayer'
 import MainLayout from '@/components/layout/MainLayout'
+import PlanLock from '@/components/billing/PlanLock'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader } from '@/components/ui/card'
@@ -436,6 +437,13 @@ export default function AiCallDetailPage() {
       title="AI Call Details"
       subtitle="Review and manage individual AI call outcomes."
     >
+      <PlanLock
+        capability="phoneAi"
+        title="AI phone calls"
+        requiredPlan="Scale"
+        keepVisible
+        note="Past call records stay readable."
+      >
       <div className="min-h-full flex flex-col p-6">
         <div className="flex flex-col gap-6 lg:gap-8">
           {!selectedCall && (
@@ -1102,6 +1110,7 @@ export default function AiCallDetailPage() {
           })()}
         </div>
       </div>
+      </PlanLock>
     </MainLayout>
   )
 }

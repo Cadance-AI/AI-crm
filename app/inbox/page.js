@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { nameWithMembers } from '@/lib/utils'
 import MainLayout from '@/components/layout/MainLayout'
+import PlanLock from '@/components/billing/PlanLock'
 import ContactList from '@/app/inbox/components/ContactList'
 import ConversationView from '@/app/inbox/components/ConversationView'
 import ContactDetails from '@/app/inbox/components/ContactDetails'
@@ -2399,6 +2400,47 @@ function InboxPageContent() {
               onBackClick={() => setShowContactList(true)}
             />
           ) : (
+            <>
+            {isTalkToAssistant ? (
+              <PlanLock
+                capability="messagingAi"
+                title="Talk to the assistant"
+                requiredPlan="Growth"
+                keepVisible
+                note="The assistant replies only while messaging AI is on."
+              >
+                <ConversationView
+                  conversation={selectedConvData}
+                  messages={conversationMessages}
+                  onToggleDetails={() => setShowDetails(!showDetails)}
+                  showDetails={showDetails}
+                  onSendMessage={handleSendMessage}
+                  onBackClick={() => setShowContactList(true)}
+                  onLoadMore={loadMoreMessages}
+                  hasMore={threadMeta[selectedConversation]?.hasMore ?? false}
+                  loadingMore={threadMeta[selectedConversation]?.loading ?? false}
+                  leadData={selectedLeadData}
+                  emailSending={emailSending}
+                  smsSending={smsSending}
+                  callPlacing={callPlacing}
+                  callLogsLoading={callLogsLoading}
+                  onPlaceCall={handlePlaceCall}
+                  onEmailTabActive={handleEmailTabActive}
+                  onCallTabActive={handleCallTabActive}
+                  onMarkUnread={handleMarkUnread}
+                  onRenameContact={handleRenameContact}
+                  onPromoteToLead={
+                    String(selectedConvData?.contact?.type || '').toLowerCase() === 'other'
+                      ? handlePromoteToLead
+                      : null
+                  }
+                  promoteSaving={promoteSaving}
+                  aiRepliesOn={leadAiRepliesOn(selectedLeadData)}
+                  aiToggleSaving={aiToggleSaving}
+                  onToggleAiReplies={selectedLeadData?._id ? handleToggleAiReplies : null}
+                />
+              </PlanLock>
+            ) : (
             <ConversationView
               conversation={selectedConvData}
               messages={conversationMessages}
@@ -2429,6 +2471,8 @@ function InboxPageContent() {
               aiToggleSaving={aiToggleSaving}
               onToggleAiReplies={selectedLeadData?._id ? handleToggleAiReplies : null}
             />
+            )}
+            </>
           )}
         </div>
 

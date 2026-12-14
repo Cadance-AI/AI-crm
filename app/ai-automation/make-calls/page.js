@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, useMemo } from 'react'
 import { PhoneCall, ListChecks, CheckCircle2, User, FileText, Bot } from 'lucide-react'
 import MainLayout from '@/components/layout/MainLayout'
+import PlanLock from '@/components/billing/PlanLock'
 import { Input } from '@/components/ui/input'
 import SearchInput from '@/components/ui/search-input'
 import { Button } from '@/components/ui/button'
@@ -545,6 +546,7 @@ export default function MakeCallsPage() {
       title="Make AI Calls"
       subtitle="Move through a guided 4‑step flow to schedule AI-powered outbound calls."
     >
+      <PlanLock capability="phoneAi" title="AI phone calls" requiredPlan="Scale">
       <div className="w-full">
         {/* Configure wizard */}
         <div className="rounded-xl border border-border bg-card p-4 lg:p-6 shadow-sm h-full flex flex-col">
@@ -1616,6 +1618,7 @@ export default function MakeCallsPage() {
           </div>
         </div>
       </div>
+      </PlanLock>
     </MainLayout>
   )
 }

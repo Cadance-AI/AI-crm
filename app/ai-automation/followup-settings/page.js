@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Loader2, Info, Plus, Trash2 } from 'lucide-react'
 import MainLayout from '@/components/layout/MainLayout'
+import PlanLock from '@/components/billing/PlanLock'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
@@ -663,6 +664,13 @@ export default function FollowupSettingsPage() {
       title="Follow-up Settings"
       subtitle="Configure how the AI agent follows up with leads — independently per lead stage."
     >
+      <PlanLock
+        capability="messagingAi"
+        title="Messaging AI"
+        requiredPlan="Growth"
+        keepVisible
+        note="Follow-up settings stay saved. Automated follow-ups wait until messaging AI is on."
+      >
       <div className="w-full space-y-6 p-4 md:p-6">
         <Card>
           <CardHeader>
@@ -1317,6 +1325,7 @@ export default function FollowupSettingsPage() {
           </div>
         </div>
       </div>
+      </PlanLock>
     </MainLayout>
   )
 }

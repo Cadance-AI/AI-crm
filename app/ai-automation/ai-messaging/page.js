@@ -3,6 +3,7 @@
 import { Suspense, useCallback, useMemo } from 'react'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import MainLayout from '@/components/layout/MainLayout'
+import PlanLock from '@/components/billing/PlanLock'
 import { Tabs } from '@/components/ui/tabs'
 import DocumentLibraryTab from './components/DocumentLibraryTab'
 import SmsPromptTab from './components/SmsPromptTab'
@@ -59,6 +60,7 @@ function AiMessagingPageInner() {
 
   return (
     <MainLayout title="AI Messaging" subtitle={subtitle}>
+      <PlanLock capability="messagingAi" title="Messaging AI" requiredPlan="Growth" keepVisible>
       <div className="flex h-full min-h-full flex-col">
         <Tabs value={activeTab} onValueChange={setActiveTab} className="flex h-full min-h-full w-full flex-col">
           <SmsPromptTab
@@ -91,6 +93,7 @@ function AiMessagingPageInner() {
           />
         </Tabs>
       </div>
+      </PlanLock>
     </MainLayout>
   )
 }

@@ -10,6 +10,8 @@ import { Button } from '@/components/ui/button'
 import Sidebar from './Sidebar'
 import Header from './Header'
 import { cn } from '@/lib/utils'
+import { BillingProvider } from '@/components/billing/BillingProvider'
+import TrialBanner from '@/app/settings/billing/components/TrialBanner'
 
 export default function MainLayout({
   children,
@@ -103,6 +105,7 @@ export default function MainLayout({
   }
 
   return (
+    <BillingProvider>
     <div className="flex h-screen overflow-hidden bg-background">
       <Sidebar mobileOpen={mobileMenuOpen} setMobileOpen={setMobileMenuOpen} />
       <div className="flex-1 flex flex-col overflow-hidden md:p-2">
@@ -139,10 +142,14 @@ export default function MainLayout({
             mainClassName,
           )}
         >
+          <div className="mb-3 empty:hidden">
+            <TrialBanner />
+          </div>
           {children}
         </main>
       </div>
     </div>
+    </BillingProvider>
   )
 }
 

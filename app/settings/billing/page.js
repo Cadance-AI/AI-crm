@@ -4,11 +4,9 @@ import { useState, useEffect } from 'react'
 import MainLayout from '@/components/layout/MainLayout'
 import { cn } from '@/lib/utils'
 import OverviewTab from './components/OverviewTab'
-import CustomersTab from './components/CustomersTab'
 import InvoicesTab from './components/InvoicesTab'
-import PlansTab from './components/PlansTab'
 import TipsTab from './components/TipsTab'
-import { INITIAL_CUSTOMERS, PLAN_CATALOG } from './components/billingData'
+import CadancePlans from './components/CadancePlans'
 import api from '@/lib/api'
 
 const BILLING_TABS = [
@@ -52,7 +50,7 @@ export default function BillingPage() {
   const recentPayments = [...payments].slice(0, 5)
 
   return (
-    <MainLayout title="Billing" subtitle="Manage studio subscriptions, plans, invoices, and SaaS usage">
+    <MainLayout title="Billing" subtitle="Family payments and the Cadance plan are separate">
       <div className="space-y-4">
         <section className="rounded-2xl border border-border bg-card p-4 shadow-sm">
           <div className="flex flex-wrap items-center gap-2 rounded-full bg-muted p-1 w-fit">
@@ -87,14 +85,21 @@ export default function BillingPage() {
               loading={loadingBilling}
             />
             <InvoicesTab payments={payments} loading={loadingBilling} />
-            <PlansTab plans={PLAN_CATALOG} />
+            <CadancePlans />
           </>
         )}
 
-        {activeTab === 'customers' && <CustomersTab customers={INITIAL_CUSTOMERS} />}
+        {activeTab === 'customers' && (
+          <section className="rounded-2xl border border-border bg-card p-4 shadow-sm">
+            <h2 className="text-sm font-semibold text-foreground">Studio subscriptions</h2>
+            <p className="mt-2 text-sm text-muted-foreground">
+              Cadance invoices will appear here when card billing is available. Family customers stay in the payment tabs.
+            </p>
+          </section>
+        )}
         {activeTab === 'invoices' && <InvoicesTab payments={payments} loading={loadingBilling} />}
         {activeTab === 'tips' && <TipsTab />}
-        {activeTab === 'plans' && <PlansTab plans={PLAN_CATALOG} />}
+        {activeTab === 'plans' && <CadancePlans />}
       </div>
     </MainLayout>
   )

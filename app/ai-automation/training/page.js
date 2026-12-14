@@ -1,6 +1,7 @@
 'use client'
 
 import MainLayout from '@/components/layout/MainLayout'
+import PlanLock from '@/components/billing/PlanLock'
 import { cn } from '@/lib/utils'
 
 const PRIMARY = 'var(--studio-primary)'
@@ -169,6 +170,13 @@ function Bubble({ role, text }) {
 export default function TrainingPage() {
   return (
     <MainLayout title="Training" subtitle="Review conversations and flag training opportunities.">
+      <PlanLock
+        capability="aiTraining"
+        title="Training the AI"
+        requiredPlan="Growth"
+        keepVisible
+        note="Saved training stays visible."
+      >
       <div className="h-full min-h-0 bg-background">
         <div className="h-full min-h-0 p-3 md:p-4">
           <div className="h-full min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-4">
@@ -325,6 +333,7 @@ export default function TrainingPage() {
           </div>
         </div>
       </div>
+      </PlanLock>
     </MainLayout>
   )
 }
