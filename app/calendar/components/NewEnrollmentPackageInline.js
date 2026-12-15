@@ -64,7 +64,7 @@ const BLANK_FORM = {
   services: [],
   billingType: "one_time",
   billing: {
-    method: "cash",
+    method: "terminal",
     numberOfInstallments: 3,
     frequency: "monthly",
     startDate: "",
@@ -80,7 +80,7 @@ const BLANK_FORM = {
     // Wallet is a payment method: walletAmount is what it pays ("" = all it can), and
     // shortfallMethod collects whatever it does not cover.
     walletAmount: "",
-    shortfallMethod: "cash",
+    shortfallMethod: "terminal",
   },
   tip: {
     enabled: false,

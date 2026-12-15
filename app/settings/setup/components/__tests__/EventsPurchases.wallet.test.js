@@ -47,7 +47,8 @@ describe('Events & Products: Wallet is a payment method', () => {
     await openToPayment()
     fireEvent.click(walletButton())
     expect(screen.getByLabelText('From wallet')).toHaveValue(700)
-    expect(screen.getByLabelText('Collect the rest by')).toHaveValue('cash')
+    expect(screen.getByLabelText('Collect the rest by')).toHaveValue('terminal')
+    fireEvent.change(screen.getByLabelText('Collect the rest by'), { target: { value: 'cash' } })
     fireEvent.click(screen.getByRole('button', { name: /Create & record payment/ }))
     await waitFor(() => expect(post('/api/payment')).toBeTruthy())
     expect(post('/api/payment')).toMatchObject({ amount: 1000, walletAmount: 700, method: 'cash' })
@@ -78,7 +79,7 @@ describe('Events & Products: Wallet is a payment method', () => {
     fireEvent.change(screen.getByLabelText('From wallet'), { target: { value: '500' } })
     expect(screen.getByText(/Collect the remaining/)).toHaveTextContent('$200.00')
     const options = [...screen.getByLabelText('Collect the rest by').options].map((o) => o.value)
-    expect(options).toEqual(['cash', 'cheque'])
+    expect(options).toEqual(['cash', 'cheque', 'terminal'])
   })
 
   it('Payment plan: the wallet pays the first installment', async () => {

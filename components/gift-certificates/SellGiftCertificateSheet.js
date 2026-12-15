@@ -36,7 +36,7 @@ const emptyForm = () => ({
   recipientName: "",
   message: "",
   delivery: "email",
-  method: "card",
+  method: "terminal",
   checkNumber: "",
   readerID: "",
   // Wallet / saved card: the customer on file who is paying.
@@ -261,12 +261,10 @@ export default function SellGiftCertificateSheet({ open, onClose, onSold }) {
       ),
     [stripeReady, stripeLoading],
   );
-  // A studio without Stripe can't start on a greyed-out method.
-  useEffect(() => {
-    if (!stripeReady && !stripeLoading && form.locationID && isStripeMethod(form.method)) {
-      setForm((f) => ({ ...f, method: "cash" }));
-    }
-  }, [stripeReady, stripeLoading, form.locationID, form.method]);
+  // Do not auto-switch Terminal → Cash while Stripe status loads. The old
+  // fallback raced a stale "disconnected" (from an empty location) and left
+  // staff on Cash even after Stripe was ready. Terminal stays selected; Stripe
+  // methods are greyed until connected, and submit already refuses a charge.
 
   // The paying customer's wallet, for a wallet sale.
   const [walletBalance, setWalletBalance] = useState(null);
@@ -522,7 +520,11 @@ export default function SellGiftCertificateSheet({ open, onClose, onSold }) {
             </label>
             <div>
               <span className={labelClass}>Paid by</span>
-              <PaymentMethodPicker methods={methods} value={form.method} onChange={(method) => set({ method, savedCardID: "" })} />
+              <PaymentMethodPicker
+                methods={methods}
+                value={form.method}
+                onChange={(method) => set({ method, savedCardID: "" })}
+              />
               {needsPayer(form.method) && (
                 <PayerSearch
                   payer={form.payer}
