@@ -15,7 +15,6 @@ import { reviewCaseListPath } from './reviewCaseQuery'
 
 const VIEWS = [
   { key: 'reviews', label: 'Review cases' },
-  { key: 'cloned', label: 'Cloned conversations' },
   { key: 'simulation', label: 'Simulation' },
 ]
 const REVIEW_STATUSES = new Set(['passed', 'pending', 'approved', 'rejected'])
@@ -371,24 +370,7 @@ function PendingActions({ review, onDecision, saving }) {
   )
 }
 
-function ReviewedCaseActions({ review, onRestore, saving }) {
-  if (review.source !== 'cloned_conversation' || !['approved', 'rejected'].includes(review.status)) return null
-
-  return (
-    <div className="space-y-2 border-t border-border pt-4">
-      <Button type="button" variant="outline" disabled={Boolean(saving)} onClick={onRestore}>
-        {saving === 'restore' ? 'Getting back…' : `Get back from ${review.status === 'approved' ? 'Approved' : 'Rejected'}`}
-      </Button>
-      <p className="text-xs text-muted-foreground">
-        {review.status === 'approved'
-          ? 'Getting back removes its staging RAG entry and opens the original cloned conversation for a new review.'
-          : 'Getting back opens the original cloned conversation for a new review.'}
-      </p>
-    </div>
-  )
-}
-
-function ReviewDetail({ review, canWrite, onDecision, onSubmitPassed, onRestore, saving }) {
+function ReviewDetail({ review, canWrite, onDecision, onSubmitPassed, saving }) {
   return (
     <article className="space-y-5 rounded-xl border border-border bg-card p-4 shadow-sm sm:p-5">
       <ReviewHeader review={review} />
@@ -399,7 +381,6 @@ function ReviewDetail({ review, canWrite, onDecision, onSubmitPassed, onRestore,
       <ReviewInformation review={review} />
       {review.status === 'passed' && canWrite && <PassedSubmissionForm initialReply={review.selectedReply} onSubmit={onSubmitPassed} saving={Boolean(saving)} />}
       {review.status === 'pending' && canWrite && <PendingActions review={review} onDecision={onDecision} saving={saving} />}
-      {canWrite && <ReviewedCaseActions review={review} onRestore={onRestore} saving={saving} />}
     </article>
   )
 }
@@ -436,7 +417,7 @@ function ReviewList({ reviews, selectedId, onSelect }) {
 }
 
 function ReviewQueue({ status, error, listLoading, reviews, selectedId, onSelect, page, totalPages,
-  onPageChange, detailLoading, detailError, selectedReview, canWrite, onDecision, onSubmitPassed, onRestore, saving }) {
+  onPageChange, detailLoading, detailError, selectedReview, canWrite, onDecision, onSubmitPassed, saving }) {
   return (
     <div className="grid gap-4 lg:grid-cols-[minmax(260px,350px)_minmax(0,1fr)]">
       <section className="self-start overflow-hidden rounded-xl border border-border bg-card shadow-sm" aria-label={`${status} reviews`}>
@@ -458,7 +439,7 @@ function ReviewQueue({ status, error, listLoading, reviews, selectedId, onSelect
         {detailError && <p role="alert" className="p-4 text-sm text-destructive">{detailError}</p>}
         {!detailLoading && selectedReview && (
           <ReviewDetail key={selectedReview._id} review={selectedReview} canWrite={canWrite} onDecision={onDecision}
-            onSubmitPassed={onSubmitPassed} onRestore={onRestore} saving={saving} />
+            onSubmitPassed={onSubmitPassed} saving={saving} />
         )}
         {!detailLoading && !detailError && !selectedReview && !listLoading && reviews.length > 0 && (
           <p className="p-4 text-sm text-muted-foreground">Select a review to see its details.</p>
@@ -488,12 +469,11 @@ export default function AiReplyReviewsContent() {
   const [saving, setSaving] = useState(null)
   const [manualOpen, setManualOpen] = useState(false)
   const [manualDraftVersion, setManualDraftVersion] = useState(0)
-  const [focusConversation, setFocusConversation] = useState(null)
   const caseApi = caseBackend === 'clone' ? clonedConversationApi : api
 
   useEffect(() => {
     const savedTab = window.sessionStorage.getItem('ai-reply-reviews-tab')
-    if (savedTab === 'simulation' || savedTab === 'cloned') setView(savedTab)
+    if (savedTab === 'simulation') setView(savedTab)
     else if (REVIEW_STATUSES.has(savedTab)) setStatus(savedTab)
   }, [])
 
@@ -581,11 +561,6 @@ export default function AiReplyReviewsContent() {
     setSelectedReview(null)
   }
 
-  const openClonedCases = (nextStatus) => {
-    changeCaseBackend('clone')
-    changeStatus(REVIEW_STATUSES.has(nextStatus) ? nextStatus : 'pending')
-  }
-
   const changeView = (nextView) => {
     setView(nextView)
     window.sessionStorage.setItem('ai-reply-reviews-tab', nextView)
@@ -621,28 +596,6 @@ export default function AiReplyReviewsContent() {
     else toast.success('Review rejected.')
     setSelectedId(null)
     setSelectedReview(null)
-    setReload((current) => current + 1)
-  }
-
-  const restoreReviewedCase = async () => {
-    const review = selectedReview
-    if (!permissions.write || caseBackend !== 'clone' || review?.source !== 'cloned_conversation' || saving) return
-    if (!['approved', 'rejected'].includes(review.status)) return
-    if (!review.sourceLocationID || !(review.sourceConversationID || review.sourceInboundMessageID)) {
-      toast.error({ title: 'Original conversation unavailable', message: 'This case has no source studio or customer message reference.' })
-      return
-    }
-    setSaving('restore')
-    const path = `/api/sms-reply-reviews/${encodeURIComponent(review._id)}`
-    const result = await clonedConversationApi.post(`${path}/restore`, {})
-    setSaving(null)
-    if (!result.success) {
-      toast.error({ title: 'Case could not be updated', message: result.error || 'Please try again.' })
-      return
-    }
-    toast.success('Original cloned conversation is ready for review.')
-    setFocusConversation({ studioId: review.sourceLocationID, inboundId: review.sourceConversationID || review.sourceInboundMessageID })
-    changeView('cloned')
     setReload((current) => current + 1)
   }
 
@@ -711,11 +664,6 @@ export default function AiReplyReviewsContent() {
           <ClonedConversationsPanel canRead={permissions.read} canWrite={permissions.write} simulationMode />
         )}
 
-        {view === 'cloned' && (
-          <ClonedConversationsPanel canRead={permissions.read} canWrite={permissions.write}
-            focusConversation={focusConversation} onCasesCreated={() => setReload((current) => current + 1)} onOpenCases={openClonedCases} />
-        )}
-
         {view === 'reviews' && (
           <div className="space-y-4">
             <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -730,7 +678,7 @@ export default function AiReplyReviewsContent() {
             <ReviewQueue status={status} error={error} listLoading={listLoading} reviews={reviews} selectedId={selectedId} onSelect={setSelectedId}
               page={page} totalPages={totalPages} onPageChange={changePage} detailLoading={detailLoading} detailError={detailError}
               selectedReview={selectedReview} canWrite={permissions.write} onDecision={decide} onSubmitPassed={submitPassed}
-              onRestore={restoreReviewedCase} saving={saving} />
+              saving={saving} />
           </div>
         )}
     </div>
