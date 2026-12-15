@@ -73,25 +73,6 @@ function ChunkList({ chunks, total, page, onPageChange, loading, selectedSource 
   )
 }
 
-function SearchResults({ results, searched }) {
-  if (!searched) return null
-  if (!results.length) return <p className="text-sm text-muted-foreground">No matching chunks found for this studio.</p>
-  return (
-    <div className="space-y-3">
-      {results.map((result, index) => (
-        <article key={`${result.type}-${result.sourceID || index}-${index}`} className="rounded-lg border border-border bg-card p-3">
-          <div className="mb-2 flex flex-wrap gap-x-3 text-xs text-muted-foreground">
-            <span className="font-semibold uppercase">{result.type.replace('_', ' ')}</span>
-            <span>{result.sourceName || 'Older unattributed chunk'}</span>
-            {result.page != null && <span>Page {result.page}</span>}
-          </div>
-          <p className="whitespace-pre-wrap break-words text-sm text-foreground">{result.text}</p>
-        </article>
-      ))}
-    </div>
-  )
-}
-
 export default function ClonedReviewRagPanel() {
   const [studios, setStudios] = useState([])
   const [loadingStudios, setLoadingStudios] = useState(true)
@@ -108,10 +89,6 @@ export default function ClonedReviewRagPanel() {
   const [loadingSources, setLoadingSources] = useState(false)
   const [loadingChunks, setLoadingChunks] = useState(false)
   const [error, setError] = useState('')
-  const [question, setQuestion] = useState('')
-  const [results, setResults] = useState([])
-  const [searched, setSearched] = useState(false)
-  const [searching, setSearching] = useState(false)
 
   useEffect(() => {
     let active = true
@@ -195,30 +172,11 @@ export default function ClonedReviewRagPanel() {
     setSelectedId(null)
     setChunkPage(1)
     setChunks([])
-    setResults([])
-    setSearched(false)
   }
 
   const selectOrganisation = (id) => {
     setOrganisationId(id)
     selectStudio(studios.find((studio) => studio.sourceOrganisationID === id)?.id || '')
-  }
-
-  const runSearch = async (event) => {
-    event.preventDefault()
-    if (!question.trim() || !studioId || searching) return
-    setSearching(true)
-    setError('')
-    const result = await api.post('/api/rag/search', {
-      query: question.trim(), source: 'cloned_conversation', sourceLocationID: studioId,
-    })
-    setSearching(false)
-    setSearched(true)
-    if (result.success) setResults(result.data?.results || [])
-    else {
-      setResults([])
-      setError(result.error || 'Could not search approved examples.')
-    }
   }
 
   return (
@@ -242,20 +200,6 @@ export default function ClonedReviewRagPanel() {
         {!studioError && studios.length === 0 && <p className="text-sm text-muted-foreground">{loadingStudios ? 'Loading studios…' : 'No cloned studios are available.'}</p>}
       </section>
       {studioId && <>
-        <ClonedConversationsPanel key={studioId} canRead canWrite simulationMode ragTestMode fixedStudioId={studioId} />
-        <section className="rounded-xl border border-border bg-card p-4 sm:p-5">
-          <h2 className="text-lg font-semibold">Test staging review retrieval</h2>
-          <p className="mt-1 text-sm text-muted-foreground">Find approved SMS examples for this studio using the staging vector index.</p>
-          <form onSubmit={runSearch} className="mt-4 flex flex-col gap-2 sm:flex-row">
-            <input value={question} onChange={(event) => setQuestion(event.target.value)} maxLength={500}
-              placeholder="Enter a customer message" aria-label="Test cloned review question"
-              className="min-w-0 flex-1 rounded-lg border border-input bg-background px-3 py-2 text-sm" />
-            <button type="submit" disabled={searching || !question.trim()} className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50">
-              {searching ? 'Searching…' : 'Test search'}
-            </button>
-          </form>
-          <div className="mt-4"><SearchResults results={results} searched={searched} /></div>
-        </section>
         {error && <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">{error}</p>}
         <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)]">
           <section className="self-start rounded-xl border border-border bg-card p-4">
@@ -275,6 +219,7 @@ export default function ClonedReviewRagPanel() {
             <ChunkList chunks={chunks} total={chunkTotal} page={chunkPage} onPageChange={setChunkPage} loading={loadingChunks} selectedSource={selectedSource} />
           </section>
         </div>
+        <ClonedConversationsPanel key={studioId} canRead canWrite simulationMode ragTestMode fixedStudioId={studioId} />
       </>}
     </div>
   )
