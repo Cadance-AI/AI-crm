@@ -22,6 +22,7 @@ import { toStudioLocalDate, formatStudioDate, formatStudioTime, studioNow } from
 import { describeBooking, escapeHtml } from "@/lib/booking-info";
 import { deriveEffectiveStatus } from "@/lib/eventStatus";
 import { countLessons, isCountedEvent } from "@/lib/lesson-counts";
+import { attendingCount, attendingNames } from "@/lib/classAttendance";
 import { loadCalendarEvents } from "@/lib/calendar-events";
 import { buildPackageSessionOrder, resolveEventPayment } from "@/lib/event-payment";
 import { getCurrentUserId, getEffectiveBranch } from "@/lib/auth";
@@ -307,34 +308,17 @@ function transformAppointments(appointments, colorMap, memberSelections = {}, me
     const isCompleted = effectiveStatus === "completed";
 
     const apptId = String(appt._id || appt.id);
-    // Persisted member attendance (backend stores memberIDs as Customer.members subdoc ids,
-    // and populates customerIDs[].members so we can resolve them to names here).
-    const persistedMemberIds = new Set(
-      (Array.isArray(appt.memberIDs) ? appt.memberIDs : []).map((m) => String(m?._id ?? m)),
-    );
     // Optimistic fallback: { customerId: [memberName, ...] } captured at selection time,
     // used for the brief window before the refetch returns the persisted memberIDs.
     const refMembers = memberSelections[apptId] || {};
-    const customerNames = Array.isArray(appt.customerIDs)
-      ? appt.customerIDs
-          .map((c) => {
-            if (typeof c !== "object") return ""
-            const base = c.name || c.email || ""
-            const persistedNames = (c.members || [])
-              .filter((m) => persistedMemberIds.has(String(m._id)))
-              .map((m) => m.name)
-              .filter(Boolean)
-            const memberNames =
-              persistedNames.length > 0 ? persistedNames : refMembers[String(c._id)] || []
-            // "Not attending — member(s) attend alone": show only the members.
-            const isAbsent = (appt.absentCustomerIDs || []).some(
-              (a) => String(a?._id ?? a) === String(c._id),
-            )
-            if (isAbsent && memberNames.length > 0) return memberNames.join(", ")
-            return memberNames.length > 0 ? `${base} & ${memberNames.join(", ")}` : base
-          })
-          .filter(Boolean)
-      : [];
+    // One name per person in the room. A partner is a member on the account, not a
+    // second customer, and the chip count has to include them.
+    const customerNames = attendingNames(appt);
+    if (!customerNames.length && Object.keys(refMembers).length) {
+      for (const names of Object.values(refMembers)) {
+        for (const name of names || []) if (name) customerNames.push(name);
+      }
+    }
 
     const serviceCode = appt.calendarServiceID?.serviceCode || "";
 
@@ -377,7 +361,7 @@ function transformAppointments(appointments, colorMap, memberSelections = {}, me
         pkgSessionNumber,
         paymentCollected,
         coveredByMembership,
-        studentCount: Array.isArray(appt.customerIDs) ? appt.customerIDs.length : 0,
+        studentCount: attendingCount(appt),
         // Studio timezone for correct time display regardless of browser timezone.
         _studioTz: studioTz || null,
         // Inject effectiveStatus into raw so EventDetailPanel sees the correct status
@@ -1075,8 +1059,11 @@ function showGroupEventTooltip(e, props, raw) {
       .filter((m) => memberIds.has(String(m._id)))
       .map((m) => m.name)
       .filter(Boolean);
-    const name = (c.name || c.email || "—") +
-      (attending.length ? ` <span style="opacity:.6">& ${attending.join(", ")}</span>` : "");
+    const holderAbsent = (raw.absentCustomerIDs || []).some((id) => String(id?._id ?? id) === cid);
+    const person = (value) => escapeHtml(String(value || "—"));
+    const name = holderAbsent
+      ? person(attending.join(", ") || c.name || c.email)
+      : [c.name || c.email || "—", ...attending].map(person).join("<br>");
 
     let credits = "";
     // Same rule as the lesson panel: a package's "N left" is its paid credit for
@@ -1120,7 +1107,7 @@ function showGroupEventTooltip(e, props, raw) {
     ${section("Instructor", teacher)}
     ${section("Price", servicePrice)}
     ${divider}
-    <div style="color:hsl(var(--muted-foreground));margin-bottom:2px">Students (${customers.length})</div>
+    <div style="color:hsl(var(--muted-foreground));margin-bottom:2px">Students (${attendingCount(raw)})</div>
     ${customers.length ? customers.map(renderStudent).join("") : `<div style="color:hsl(var(--muted-foreground));font-size:10px">No students enrolled</div>`}
     ${divider}
     <div style="display:flex;align-items:center;gap:6px;margin:2px 0">
@@ -1479,7 +1466,7 @@ function AppointmentTimedEventRows({ event, compact = false }) {
   const studentCount =
     studentCountProp ??
     (Array.isArray(customerNames) ? customerNames.length : 0) ??
-    (Array.isArray(ep.raw?.customerIDs) ? ep.raw.customerIDs.length : 0);
+    attendingCount(ep.raw || {});
 
   const sessionsLabel = (() => {
     if (sessionsRemaining == null || totalSessions == null) return null;
