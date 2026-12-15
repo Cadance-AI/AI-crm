@@ -13,6 +13,12 @@ const ISSUE_OPTIONS = [
   { value: 'other', label: 'Other' },
 ]
 
+const CONVERSATION_ISSUE_OPTIONS = [
+  { value: 'history', label: 'History' },
+  { value: 'tools', label: 'Tool results' },
+  { value: '__custom__', label: 'Write your own' },
+]
+
 function ReviewFields({ values, onChange, prefix, disabled }) {
   return (
     <>
@@ -47,10 +53,12 @@ export function ConversationRagForm({ initialValues, saving, error, onSubmit, on
     reason: '',
     issueType: '',
   }))
+  const [customIssueType, setCustomIssueType] = useState('')
 
   const submit = (event) => {
     event.preventDefault()
     const cleaned = Object.fromEntries(Object.entries(values).map(([key, value]) => [key, value.trim()]))
+    if (cleaned.issueType === '__custom__') cleaned.issueType = customIssueType.trim()
     if (!cleaned.customerMessage && !cleaned.agentMessage) return
     if (!cleaned.correctedReply || !cleaned.reason || !cleaned.issueType) return
     onSubmit(cleaned)
@@ -83,9 +91,15 @@ export function ConversationRagForm({ initialValues, saving, error, onSubmit, on
             <label htmlFor="conversation-rag-issue" className="block text-sm font-semibold">Issue type</label>
             <Select id="conversation-rag-issue" value={values.issueType} onChange={(event) => updateField(setValues, 'issueType', event.target.value)} disabled={saving} required>
               <option value="">Select an issue</option>
-              {ISSUE_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+              {CONVERSATION_ISSUE_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
             </Select>
           </div>
+          {values.issueType === '__custom__' && (
+            <div className="space-y-1">
+              <label htmlFor="conversation-rag-custom-issue" className="block text-sm font-semibold">Your issue type</label>
+              <Input id="conversation-rag-custom-issue" value={customIssueType} onChange={(event) => setCustomIssueType(event.target.value)} disabled={saving} maxLength={80} required placeholder="e.g. Wrong reply" />
+            </div>
+          )}
           {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
           <div className="flex flex-wrap justify-end gap-2">
             <Button type="button" variant="outline" disabled={saving} onClick={onCancel}>Cancel</Button>
@@ -165,13 +179,9 @@ export function ConversationEditor({ messages, onAdd, onUpdate, onRemove, disabl
   )
 }
 
-export function ManualCaseForm({ onSubmit, onCancel, saving, hasStudio, initialCase }) {
-  const [values, setValues] = useState(() => ({
-    ...EMPTY_MANUAL_CASE,
-    customerMessage: initialCase?.customerMessage || '',
-    originalReply: initialCase?.originalReply || '',
-  }))
-  const conversation = useConversationMessages(initialCase?.priorMessages)
+export function ManualCaseForm({ onSubmit, onCancel, saving, hasStudio }) {
+  const [values, setValues] = useState(() => ({ ...EMPTY_MANUAL_CASE }))
+  const conversation = useConversationMessages()
 
   const submit = (event) => {
     event.preventDefault()
@@ -193,7 +203,6 @@ export function ManualCaseForm({ onSubmit, onCancel, saving, hasStudio, initialC
       <div>
         <h2 className="text-lg font-semibold">Add manual case</h2>
         <p className="text-sm text-muted-foreground">Save an SMS example for review. Approval is required before it enters RAG.</p>
-        {initialCase && <p className="mt-1 text-sm text-muted-foreground">Simulation input and reply are filled in. Add an issue type, reason, and correct reply.</p>}
       </div>
       {!hasStudio && <p role="alert" className="text-sm text-destructive">Select a studio before adding a manual case.</p>}
       <div className="space-y-1">

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import api from '@/lib/api'
+import ClonedConversationsPanel from '../ai-reply-reviews/ClonedConversationsPanel'
 
 function formatDate(value) {
   if (!value) return 'Not indexed'
@@ -241,6 +242,7 @@ export default function ClonedReviewRagPanel() {
         {!studioError && studios.length === 0 && <p className="text-sm text-muted-foreground">{loadingStudios ? 'Loading studios…' : 'No cloned studios are available.'}</p>}
       </section>
       {studioId && <>
+        <ClonedConversationsPanel key={studioId} canRead canWrite simulationMode ragTestMode fixedStudioId={studioId} />
         <section className="rounded-xl border border-border bg-card p-4 sm:p-5">
           <h2 className="text-lg font-semibold">Test staging review retrieval</h2>
           <p className="mt-1 text-sm text-muted-foreground">Find approved SMS examples for this studio using the staging vector index.</p>

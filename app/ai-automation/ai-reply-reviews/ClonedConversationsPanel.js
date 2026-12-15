@@ -149,22 +149,24 @@ function ReviewOutcome({ outcome, messages, onOpenCases }) {
   )
 }
 
-function ConversationMessage({ message, index, messages, canWrite, reviewing, onEdit,
-  simulationMode, simulation, onSimulate }) {
-  const customer = simulationMode && message.role === 'agent'
-    ? messages.slice(0, index).findLast((prior) => prior.role === 'customer') : null
+function ConversationMessage({ message, index, canWrite, reviewing, onEdit,
+  simulationMode, simulation, onSimulate, ragTestMode }) {
   return (
     <li className="space-y-2 rounded-lg border border-border bg-muted/20 p-3 text-sm">
       <div className="flex items-center justify-between gap-2">
         <span className="font-semibold">{message.role === 'customer' ? 'Customer' : 'Agent'}</span>
-        {simulationMode && message.role === 'agent' && canWrite && (
-          <Button type="button" size="sm" variant="outline" disabled={simulation?.loading || !customer}
-            onClick={() => onSimulate(message.id, customer?.id)}>
-            {simulation?.loading && simulation.replyId === message.id ? 'Simulating...' : 'Simulate'}
-          </Button>
+        {canWrite && (
+          <div className="flex gap-2">
+            {simulationMode && message.role === 'agent' && message.reviewInboundID && (
+              <Button type="button" size="sm" variant="outline" disabled={simulation?.loading}
+                onClick={() => onSimulate(message.id, message.reviewInboundID)}>
+              {simulation?.loading && simulation.replyId === message.id ? 'Simulating...' : ragTestMode ? 'Test reply with RAG' : 'Simulate'}
+              </Button>
+            )}
+            {!ragTestMode && <Button type="button" size="sm" variant="outline" disabled={reviewing}
+              onClick={() => onEdit(index)} aria-label={`Edit message ${index + 1} for RAG`}>Edit</Button>}
+          </div>
         )}
-        {!simulationMode && canWrite && <Button type="button" size="sm" variant="outline" disabled={reviewing}
-          onClick={() => onEdit(index)} aria-label={`Edit message ${index + 1} for RAG`}>Edit</Button>}
       </div>
       <p className="whitespace-pre-wrap break-words">{message.text}</p>
       <p className="text-xs text-muted-foreground">{formatDate(message.createdAt)}</p>
@@ -172,7 +174,7 @@ function ConversationMessage({ message, index, messages, canWrite, reviewing, on
         <div aria-live="polite">
           {simulation.loading && <p role="status" className="text-sm text-muted-foreground">Checking current availability and generating a reviewed reply...</p>}
           {simulation.error && <p role="alert" className="text-sm text-destructive">{simulation.error}</p>}
-          {simulation.data && <ClonedReplySimulationResult result={simulation.data} />}
+          {simulation.data && <ClonedReplySimulationResult result={simulation.data} ragTestMode={ragTestMode} />}
         </div>
       )}
     </li>
@@ -180,7 +182,7 @@ function ConversationMessage({ message, index, messages, canWrite, reviewing, on
 }
 
 function ConversationDetail({ conversation, canWrite, reviewing, outcome, onReview, onOpenCases, onEdit,
-  simulationMode, simulation, onSimulate }) {
+  simulationMode, simulation, onSimulate, ragTestMode }) {
   const hasAgentMessage = conversation.messages?.some((message) => message.role === 'agent')
   return (
     <article className="space-y-4 rounded-xl border border-border bg-card p-4 shadow-sm">
@@ -190,9 +192,9 @@ function ConversationDetail({ conversation, canWrite, reviewing, outcome, onRevi
       </div>
       <ol className="space-y-2">
         {conversation.messages?.map((message, index) => (
-          <ConversationMessage key={message.id} message={message} index={index} messages={conversation.messages}
+          <ConversationMessage key={message.id} message={message} index={index}
             canWrite={canWrite} reviewing={reviewing} onEdit={onEdit} simulationMode={simulationMode}
-            simulation={simulation} onSimulate={onSimulate} />
+            simulation={simulation} onSimulate={onSimulate} ragTestMode={ragTestMode} />
         ))}
       </ol>
       <p className="text-xs text-muted-foreground">Sent SMS may have been written by the agent or by staff. {simulationMode ? 'Simulation does not contact the customer or create a booking.' : 'Reviewing does not contact the customer.'}</p>
@@ -209,7 +211,8 @@ function ConversationDetail({ conversation, canWrite, reviewing, outcome, onRevi
   )
 }
 
-export default function ClonedConversationsPanel({ canRead, canWrite, focusConversation, onCasesCreated, onOpenCases, simulationMode = false }) {
+export default function ClonedConversationsPanel({ canRead, canWrite, focusConversation, onCasesCreated, onOpenCases,
+  simulationMode = false, ragTestMode = false, fixedStudioId = '' }) {
   const toast = useToast()
   const [studios, setStudios] = useState([])
   const [studioId, setStudioId] = useState('')
@@ -254,13 +257,14 @@ export default function ClonedConversationsPanel({ canRead, canWrite, focusConve
       }
       const mapped = Array.isArray(result.data?.studios) ? result.data.studios : []
       setStudios(mapped)
-      setStudioId((current) => mapped.some((studio) => studio.id === current) ? current
+      setStudioId((current) => mapped.some((studio) => studio.id === fixedStudioId) ? fixedStudioId
+        : mapped.some((studio) => studio.id === current) ? current
         : mapped.some((studio) => studio.id === focusConversation?.studioId) ? focusConversation.studioId
           : mapped[0]?.id || '')
     }
     load()
     return () => { active = false }
-  }, [canRead, focusConversation])
+  }, [canRead, focusConversation, fixedStudioId])
 
   useEffect(() => {
     if (!focusConversation?.studioId || !focusConversation?.inboundId) return
@@ -384,7 +388,8 @@ export default function ClonedConversationsPanel({ canRead, canWrite, focusConve
   }
 
   const openRagForm = (index) => {
-    if (!canWrite || !detail?.messages?.[index]) return
+    const message = detail?.messages?.[index]
+    if (!canWrite || !message) return
     setRagError('')
     setRagDraft(messageDraft(detail.messages, index))
   }
@@ -423,16 +428,18 @@ export default function ClonedConversationsPanel({ canRead, canWrite, focusConve
     return groups
   }, {})
   return (
-    <section className="space-y-4" aria-label={simulationMode ? 'Cloned reply simulation' : 'Cloned conversations'}>
+    <section className="space-y-4" aria-label={ragTestMode ? 'Test first agent with RAG' : simulationMode ? 'Cloned reply simulation' : 'Cloned conversations'}>
       <div>
-        <h2 className="text-xl font-semibold">{simulationMode ? 'Simulate cloned replies' : 'Cloned conversations'}</h2>
-        <p className="text-sm text-muted-foreground">{simulationMode
+        <h2 className="text-xl font-semibold">{ragTestMode ? 'Test first agent with RAG' : simulationMode ? 'Simulate cloned replies' : 'Cloned conversations'}</h2>
+        <p className="text-sm text-muted-foreground">{ragTestMode
+          ? 'Choose a cloned conversation and test the reply after a customer message. See which approved RAG examples the first agent received, its draft, and the second agent review. No SMS is sent.'
+          : simulationMode
           ? 'Preview each sent reply using the conversation up to that point, current studio guidance, and current availability. This cannot establish what was available when the original reply was sent. No SMS is sent or booking created.'
           : 'Review the complete SMS conversation with one action. A case is created only if the review finds an issue. No SMS is sent.'}</p>
       </div>
       <div className="space-y-2 rounded-xl border border-border bg-card p-4">
         <div className="grid gap-3 md:grid-cols-2">
-          <div className="space-y-2">
+          {!fixedStudioId && <div className="space-y-2">
             <label htmlFor="cloned-studio" className="block text-sm font-semibold">Cloned studio</label>
             <select id="cloned-studio" value={studioId} onChange={(event) => selectStudio(event.target.value)} disabled={studiosLoading || reviewing || studios.length === 0}
               className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm">
@@ -443,7 +450,7 @@ export default function ClonedConversationsPanel({ canRead, canWrite, focusConve
                 </optgroup>
               ))}
             </select>
-          </div>
+          </div>}
           <div className="space-y-2">
             <label htmlFor="cloned-conversation-search" className="block text-sm font-semibold">Search by name or phone</label>
             <Input id="cloned-conversation-search" type="search" value={searchInput} maxLength={100}
@@ -476,7 +483,8 @@ export default function ClonedConversationsPanel({ canRead, canWrite, focusConve
             {detailError && <p role="alert" className="p-4 text-sm text-destructive">{detailError}</p>}
             {!detailLoading && detail && <ConversationDetail conversation={detail} canWrite={canWrite} reviewing={reviewing}
               outcome={outcome} onReview={runReview} onOpenCases={onOpenCases} onEdit={openRagForm}
-              simulationMode={simulationMode} simulation={simulation} onSimulate={runSimulation} />}
+              simulationMode={simulationMode} simulation={simulation} onSimulate={runSimulation}
+              ragTestMode={ragTestMode} />}
           </div>
         </div>
       )}

@@ -8,7 +8,6 @@ import api from '@/lib/api'
 import { clonedConversationApi } from '@/lib/clonedConversationApi'
 import { getEffectiveBranch } from '@/lib/auth'
 import { isSuperAdmin } from '@/lib/permissions'
-import CurrentRagSimulationPanel from './CurrentRagSimulationPanel'
 import ReviewCaseDashboard from './ReviewCaseDashboard'
 import ClonedConversationsPanel from './ClonedConversationsPanel'
 import { ManualCaseForm, PassedSubmissionForm } from './ReviewCaseForms'
@@ -393,6 +392,10 @@ function ReviewDetail({ review, canWrite, onDecision, onSubmitPassed, onRestore,
   return (
     <article className="space-y-5 rounded-xl border border-border bg-card p-4 shadow-sm sm:p-5">
       <ReviewHeader review={review} />
+      <dl className="grid gap-3 sm:grid-cols-2">
+        <DetailField label="Customer name" value={review.customerName || 'Name unavailable'} />
+        <DetailField label="Phone number" value={review.customerPhone || 'Phone unavailable'} />
+      </dl>
       <ReviewInformation review={review} />
       {review.status === 'passed' && canWrite && <PassedSubmissionForm initialReply={review.selectedReply} onSubmit={onSubmitPassed} saving={Boolean(saving)} />}
       {review.status === 'pending' && canWrite && <PendingActions review={review} onDecision={onDecision} saving={saving} />}
@@ -418,6 +421,8 @@ function ReviewList({ reviews, selectedId, onSelect }) {
             {review.source === 'cloned_conversation' && review.sourceStudioName && (
               <p className="text-xs text-muted-foreground">{review.sourceOrganisationName} · {review.sourceStudioName}</p>
             )}
+            <p className="text-sm text-foreground">{review.customerName || 'Name unavailable'}</p>
+            <p className="text-xs text-muted-foreground">{review.customerPhone || 'Phone unavailable'}</p>
             <p className="line-clamp-2 text-sm text-foreground">{review.customerMessage}</p>
             <p className="text-xs text-muted-foreground">
               {SOURCE_LABELS[review.source] || 'Review case'}
@@ -482,7 +487,6 @@ export default function AiReplyReviewsContent() {
   const [detailError, setDetailError] = useState('')
   const [saving, setSaving] = useState(null)
   const [manualOpen, setManualOpen] = useState(false)
-  const [manualDraft, setManualDraft] = useState(null)
   const [manualDraftVersion, setManualDraftVersion] = useState(0)
   const [focusConversation, setFocusConversation] = useState(null)
   const caseApi = caseBackend === 'clone' ? clonedConversationApi : api
@@ -492,12 +496,6 @@ export default function AiReplyReviewsContent() {
     if (savedTab === 'simulation' || savedTab === 'cloned') setView(savedTab)
     else if (REVIEW_STATUSES.has(savedTab)) setStatus(savedTab)
   }, [])
-
-  useEffect(() => {
-    if (manualOpen && manualDraft) {
-      document.getElementById('manual-review-case')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-    }
-  }, [manualOpen, manualDraft])
 
   useEffect(() => {
     const updatePermissions = () => setPermissions(getReviewPermissions())
@@ -673,23 +671,13 @@ export default function AiReplyReviewsContent() {
     }
     toast.success('Manual case added to Pending for review.')
     setManualOpen(false)
-    setManualDraft(null)
     changeStatus('pending')
     setReload((current) => current + 1)
   }
 
   const toggleManualCase = () => {
-    setManualDraft(null)
     setManualDraftVersion((current) => current + 1)
     setManualOpen((current) => !current)
-  }
-
-  const sendSimulationToReview = (caseDraft) => {
-    changeCaseBackend('standard')
-    changeView('reviews')
-    setManualDraft(caseDraft)
-    setManualDraftVersion((current) => current + 1)
-    setManualOpen(true)
   }
 
   return (
@@ -702,9 +690,7 @@ export default function AiReplyReviewsContent() {
           </div>
         )}
         {manualOpen && permissions.write && view === 'reviews' && caseBackend === 'standard' && (
-          <div id="manual-review-case">
-            <ManualCaseForm key={manualDraftVersion} initialCase={manualDraft} onSubmit={createManualCase} onCancel={() => setManualOpen(false)} saving={saving === 'manual'} hasStudio={Boolean(getEffectiveBranch())} />
-          </div>
+          <ManualCaseForm key={manualDraftVersion} onSubmit={createManualCase} onCancel={() => setManualOpen(false)} saving={saving === 'manual'} hasStudio={Boolean(getEffectiveBranch())} />
         )}
         <div className="flex flex-wrap gap-2" aria-label="Review status">
           {VIEWS.map(({ key, label }) => (
@@ -722,10 +708,7 @@ export default function AiReplyReviewsContent() {
 
 
         {view === 'simulation' && (
-          <div className="space-y-4">
-            <ClonedConversationsPanel canRead={permissions.read} canWrite={permissions.write} simulationMode />
-            <CurrentRagSimulationPanel canWrite={permissions.write} onSendToReview={sendSimulationToReview} />
-          </div>
+          <ClonedConversationsPanel canRead={permissions.read} canWrite={permissions.write} simulationMode />
         )}
 
         {view === 'cloned' && (
