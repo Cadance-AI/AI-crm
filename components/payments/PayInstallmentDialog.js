@@ -64,8 +64,8 @@ export default function PayInstallmentDialog({
   locationID,
   onSuccess,
 }) {
-  const [method, setMethod] = useState("cash");
-  const [shortfallMethod, setShortfallMethod] = useState("cash");
+  const [method, setMethod] = useState("terminal");
+  const [shortfallMethod, setShortfallMethod] = useState("terminal");
   const [walletBalance, setWalletBalance] = useState(0);
   const [amount, setAmount] = useState("");
   const [paymentDate, setPaymentDate] = useState(todayDateInput);
