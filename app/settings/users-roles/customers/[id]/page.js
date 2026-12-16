@@ -238,10 +238,11 @@ function IssueRefundDialog({ open, onClose, payment, customerID, onSuccess }) {
     const num = parseFloat(amount);
     if (isNaN(num) || num <= 0 || num > maxRefundable || !destination) return;
     setSaving(true);
-    // The endpoint refunds against a customer's payments, not a paymentID — it was being
-    // sent one, so the required fields were missing and every refund failed.
+    // Bind the refund to this Payment History row so a new payment cannot reopen
+    // Refund on an already fully refunded earlier charge (per-payment remaining).
     const res = await api.post("/api/payment/refund", {
       customerID,
+      paymentID: payment._id,
       enrollmentID: refIdOf(payment.enrollmentID) || undefined,
       method: destination,
       amount: num,
