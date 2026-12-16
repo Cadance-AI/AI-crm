@@ -26,6 +26,7 @@ import MiniStudentPanel from "./MiniStudentPanel";
 import ConflictPrompt from "./ConflictPrompt";
 import { roundSessions } from "@/lib/utils";
 import { resolveEventPayment, isNoChargeOutcome } from "@/lib/event-payment";
+import { attendingCount } from "@/lib/classAttendance";
 import { describeBooking, describeCancellation } from "@/lib/booking-info";
 import CancelLessonDialog, { isCancellationStatus } from "@/components/calendar/CancelLessonDialog";
 import { useToast } from "@/components/ui/toast";
@@ -1005,7 +1006,12 @@ function GroupStudentRoster({
       <div className="flex items-center justify-between mb-1.5">
         <label className="flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground">
           <Users className="h-3.5 w-3.5" />
-          Students ({enrolled.length})
+          Students ({attendingCount({
+            customerIDs: enrolled,
+            memberIDs: eventMemberIds,
+            absentCustomerIDs: [...absentCustomerIds],
+            noShowIDs: [...noShowIds],
+          })})
         </label>
         <div className="flex items-center gap-1.5">
           <div ref={sellDropRef} className="relative">
@@ -1185,12 +1191,9 @@ function GroupStudentRoster({
             const memberNamesJoined = attendingMembers
               .map((m) => m.name)
               .join(", ");
-            const displayName =
-              attendingMembers.length > 0
-                ? isAbsent
-                  ? memberNamesJoined
-                  : `${c.name || "—"} & ${memberNamesJoined}`
-                : c.name || "—";
+            const displayName = isAbsent
+              ? memberNamesJoined || c.name || "—"
+              : c.name || "—";
             return (
               <div key={cid}>
                 <div className="rounded-lg border border-border bg-muted/30 px-3 py-2.5 flex items-center gap-2">
@@ -1224,6 +1227,15 @@ function GroupStudentRoster({
                         </button>
                       )}
                     </div>
+                    {!isAbsent && attendingMembers.length > 0 && (
+                      <ul className="mt-0.5 space-y-0.5">
+                        {attendingMembers.map((member) => (
+                          <li key={String(member._id)} className="text-[12px] font-medium text-foreground truncate">
+                            {member.name || "Member"}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
                     {membershipCustomerIds.has(cid) ? (
                       <p className="text-[11px] text-brand truncate">
                         Membership

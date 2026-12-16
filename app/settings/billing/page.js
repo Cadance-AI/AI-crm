@@ -44,10 +44,11 @@ export default function BillingPage() {
   const [activePackages, setActivePackages] = useState([])
   const [loadingBilling, setLoadingBilling] = useState(true)
   const [locationsUsed, setLocationsUsed] = useState(null)
-  // V1 counters — wired when SMS/call metering lands. Until then meters show empty used.
-  const [kiraEnabled] = useState(false)
-  const [outboundSmsUsed] = useState(null)
-  const [callMinutesUsed] = useState(null)
+  // Driven by Cadance owner admin (org.cadanceSubscription). Meters stay null until set/metered.
+  const [kiraEnabled, setKiraEnabled] = useState(false)
+  const [outboundSmsUsed, setOutboundSmsUsed] = useState(null)
+  const [callMinutesUsed, setCallMinutesUsed] = useState(null)
+  const [cadanceStatus, setCadanceStatus] = useState('trial')
   const [account, setAccount] = useState({ name: 'Studio', email: '', contact: '' })
 
   useEffect(() => {
@@ -59,14 +60,25 @@ export default function BillingPage() {
     })
 
     async function loadBillingData() {
-      const [payRes, pkgRes, locationRes] = await Promise.all([
+      const [payRes, pkgRes, locationRes, cadanceRes] = await Promise.all([
         api.get('/api/payment?limit=50'),
         api.get('/api/customer-package?status=active&limit=100'),
         api.get('/api/location?limit=200'),
+        api.get('/api/organisation/cadance-subscription'),
       ])
       if (payRes.success) setPayments(payRes.data || [])
       if (pkgRes.success) setActivePackages(pkgRes.data || [])
       if (locationRes.success) setLocationsUsed(locationRes.pagination?.total ?? countFrom(locationRes.data))
+      if (cadanceRes.success) {
+        const sub = cadanceRes.data?.subscription || {}
+        setKiraEnabled(Boolean(sub.kiraEnabled))
+        setOutboundSmsUsed(sub.outboundSmsUsed ?? null)
+        setCallMinutesUsed(sub.callMinutesUsed ?? null)
+        setCadanceStatus(sub.status || 'trial')
+        if (cadanceRes.data?.locationCount != null) {
+          setLocationsUsed(cadanceRes.data.locationCount)
+        }
+      }
       setLoadingBilling(false)
     }
     loadBillingData()
@@ -145,6 +157,7 @@ export default function BillingPage() {
                 <div>
                   <p className="text-sm text-[#516f90]">Your subscription</p>
                   <ul className="mt-3 space-y-2 text-sm text-[#33475b]">
+                    <li className="capitalize">Status — {cadanceStatus}</li>
                     <li>
                       Core — {formatMoney(CORE.pricePerLocation)}/location/mo
                     </li>

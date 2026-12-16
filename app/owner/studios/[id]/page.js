@@ -1,0 +1,408 @@
+'use client'
+
+import { useEffect, useState } from 'react'
+import Link from 'next/link'
+import { useParams } from 'next/navigation'
+import {
+  ArrowLeft,
+  Building2,
+  CalendarDays,
+  CheckCircle2,
+  Loader2,
+  Mail,
+  MapPin,
+  MessageSquare,
+  Phone,
+  PhoneCall,
+  Save,
+  Sparkles,
+  Users,
+} from 'lucide-react'
+import { SectionLabel } from '@/components/dashboard/widgets/shared'
+import { ownerApi } from '@/lib/ownerApi'
+import InfoTip, { PageHeading, StatusPill } from '../../components/InfoTip'
+import InvoicePreviewCard from '../../components/InvoicePreviewCard'
+import { StudioDetailSkeleton, ownerCardClass } from '../../components/Skeletons'
+
+const STATUSES = ['trial', 'active', 'paused', 'canceled']
+
+const fieldClass =
+  'mt-1.5 w-full rounded-xl border border-border bg-background px-3 py-2.5 text-sm outline-none ring-[var(--studio-primary)] focus:ring-2'
+
+function Field({ label, info, children }) {
+  return (
+    <label className="block text-sm">
+      <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
+        {label}
+        {info ? <InfoTip text={info} /> : null}
+      </span>
+      {children}
+    </label>
+  )
+}
+
+function formatDate(value) {
+  if (!value) return null
+  const d = new Date(value)
+  if (Number.isNaN(d.getTime())) return null
+  return d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })
+}
+
+function titleCase(value) {
+  if (!value) return null
+  return String(value).replace(/\b\w/g, (c) => c.toUpperCase())
+}
+
+function DetailItem({ icon: Icon, label, value, info }) {
+  return (
+    <div className="rounded-xl border border-border bg-background px-4 py-3">
+      <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+        <Icon className="h-3.5 w-3.5" aria-hidden />
+        {label}
+        {info ? <InfoTip text={info} side="top" /> : null}
+      </div>
+      <p className="mt-1.5 break-words text-sm font-medium text-foreground">{value || '—'}</p>
+    </div>
+  )
+}
+
+export default function OwnerStudioDetailPage() {
+  const { id } = useParams()
+  const [studio, setStudio] = useState(null)
+  const [form, setForm] = useState(null)
+  const [error, setError] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [savedMsg, setSavedMsg] = useState('')
+
+  useEffect(() => {
+    if (!id) return
+    ownerApi.get(`/api/owner/studios/${id}`).then((res) => {
+      if (!res.success) {
+        setError(res.error || 'Failed to load studio')
+        return
+      }
+      setStudio(res.data)
+      setForm({
+        status: res.data.subscription?.status || 'trial',
+        kiraEnabled: Boolean(res.data.subscription?.kiraEnabled),
+        notes: res.data.subscription?.notes || '',
+        trialEndsAt: res.data.subscription?.trialEndsAt
+          ? String(res.data.subscription.trialEndsAt).slice(0, 10)
+          : '',
+        outboundSmsUsed:
+          res.data.subscription?.outboundSmsUsed == null
+            ? ''
+            : String(res.data.subscription.outboundSmsUsed),
+        callMinutesUsed:
+          res.data.subscription?.callMinutesUsed == null
+            ? ''
+            : String(res.data.subscription.callMinutesUsed),
+      })
+    })
+  }, [id])
+
+  const save = async (e) => {
+    e.preventDefault()
+    if (!form) return
+    setSaving(true)
+    setSavedMsg('')
+    setError('')
+    const res = await ownerApi.patch(`/api/owner/studios/${id}`, {
+      status: form.status,
+      kiraEnabled: form.kiraEnabled,
+      notes: form.notes,
+      trialEndsAt: form.trialEndsAt || null,
+      outboundSmsUsed: form.outboundSmsUsed === '' ? null : Number(form.outboundSmsUsed),
+      callMinutesUsed: form.callMinutesUsed === '' ? null : Number(form.callMinutesUsed),
+    })
+    setSaving(false)
+    if (!res.success) {
+      setError(res.error || 'Save failed')
+      return
+    }
+    setStudio(res.data)
+    setSavedMsg('Saved. The studio’s Account & Billing page will show this.')
+  }
+
+  if (error && !studio) return <p className="rounded-xl bg-destructive/10 px-4 py-3 text-sm text-destructive">{error}</p>
+  if (!studio || !form) return <StudioDetailSkeleton />
+
+  const place = [studio.city, studio.state, studio.country]
+    .map(titleCase)
+    .filter(Boolean)
+    .join(', ')
+  const joined = formatDate(studio.createdAt)
+  const trialEnds = formatDate(studio.subscription?.trialEndsAt)
+  const smsUsed =
+    studio.subscription?.outboundSmsUsed == null
+      ? null
+      : Number(studio.subscription.outboundSmsUsed).toLocaleString()
+  const smsAllowance = (studio.smsAllowance || 0).toLocaleString()
+  const callMinutes =
+    studio.subscription?.callMinutesUsed == null
+      ? null
+      : `${Number(studio.subscription.callMinutesUsed).toLocaleString()} min`
+  const staff = studio.staff || { total: 0, active: 0, invited: 0, inactive: 0 }
+  const branches = studio.locations || []
+  const staffSummary =
+    staff.total === 0
+      ? '0 staff'
+      : `${staff.total} total · ${staff.active} active${
+          staff.invited ? ` · ${staff.invited} invited` : ''
+        }${staff.inactive ? ` · ${staff.inactive} inactive` : ''}`
+
+  return (
+    <div className="space-y-6">
+      <Link
+        href="/owner/studios"
+        className="inline-flex items-center gap-1.5 text-sm font-medium text-[var(--studio-primary)] hover:underline"
+      >
+        <ArrowLeft className="h-4 w-4" aria-hidden /> All studios
+      </Link>
+      <PageHeading
+        eyebrow="Studio"
+        title={studio.name}
+        hint="Full studio record, plan controls, and the estimated Cadance invoice for this cycle."
+        info="Changes here are what this studio sees under Account & Billing. They do not charge a card."
+      />
+      <div className="flex flex-wrap items-center gap-2">
+        <StatusPill status={studio.subscription?.status} />
+        <span className="inline-flex items-center gap-1.5 text-sm text-muted-foreground">
+          <MapPin className="h-4 w-4" aria-hidden />
+          {studio.locationCount} location{studio.locationCount === 1 ? '' : 's'}
+        </span>
+        {studio.subscription?.kiraEnabled ? (
+          <span className="inline-flex items-center gap-1 rounded-full bg-[color-mix(in_srgb,var(--brand-gold)_18%,white)] px-2.5 py-0.5 text-xs font-semibold text-[var(--brand-gold)]">
+            <Sparkles className="h-3 w-3" aria-hidden />
+            Kira on
+          </span>
+        ) : null}
+        <span className="inline-flex items-center gap-1.5 text-sm text-muted-foreground">
+          <Users className="h-4 w-4" aria-hidden />
+          {staff.total} staff
+        </span>
+        {joined ? (
+          <span className="inline-flex items-center gap-1.5 text-sm text-muted-foreground">
+            <CalendarDays className="h-4 w-4" aria-hidden />
+            Joined {joined}
+          </span>
+        ) : null}
+      </div>
+
+      <section className={ownerCardClass}>
+        <div className="flex items-center justify-between gap-2">
+          <SectionLabel>Studio details</SectionLabel>
+          <InfoTip text="Contact and location come from the organisation record. SMS and call minutes are the numbers saved on this Cadance plan." />
+        </div>
+        <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          <DetailItem icon={Mail} label="Email" value={studio.email} />
+          <DetailItem icon={Phone} label="Phone" value={studio.phone} />
+          <DetailItem icon={Building2} label="Address" value={titleCase(studio.address)} />
+          <DetailItem icon={MapPin} label="Location" value={place} />
+          <DetailItem
+            icon={CalendarDays}
+            label="Trial ends"
+            value={trialEnds}
+            info="Optional cutoff for the trial. Blank means no end date has been set."
+          />
+          <DetailItem
+            icon={MessageSquare}
+            label="SMS used / allowance"
+            value={smsUsed == null ? `— / ${smsAllowance}` : `${smsUsed} / ${smsAllowance}`}
+            info="Outbound SMS used versus the included allowance for this cycle. Blank used means usage has not been entered yet."
+          />
+          <DetailItem
+            icon={PhoneCall}
+            label="Call minutes"
+            value={callMinutes}
+            info="Tracked for visibility. V1 does not charge for voice minutes."
+          />
+          <DetailItem
+            icon={Sparkles}
+            label="Kira"
+            value={studio.subscription?.kiraEnabled ? 'Enabled' : 'Off'}
+          />
+          <DetailItem
+            icon={MapPin}
+            label="Locations billed"
+            value={`${studio.locationCount} location${studio.locationCount === 1 ? '' : 's'}`}
+          />
+          <DetailItem
+            icon={Users}
+            label="Staff"
+            value={staffSummary}
+            info="Users on this organisation: active, invited, and inactive. Teachers and admins are included."
+          />
+        </div>
+        {studio.subscription?.notes ? (
+          <div className="mt-4 rounded-xl border border-border bg-muted/30 px-4 py-3">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+              Internal notes
+            </p>
+            <p className="mt-1 whitespace-pre-wrap text-sm text-foreground">{studio.subscription.notes}</p>
+          </div>
+        ) : null}
+      </section>
+
+      <section className={ownerCardClass}>
+        <div className="flex items-center justify-between gap-2">
+          <SectionLabel>Branches</SectionLabel>
+          <InfoTip text="Every location under this organisation. The billed location count uses these branches for Core and Kira pricing." />
+        </div>
+        {branches.length === 0 ? (
+          <p className="mt-4 text-sm text-muted-foreground">No branches found for this studio.</p>
+        ) : (
+          <div className="mt-4 overflow-x-auto rounded-xl border border-border">
+            <table className="w-full min-w-[520px] text-left text-sm">
+              <thead className="border-b border-border bg-muted/50 text-muted-foreground">
+                <tr>
+                  <th className="px-4 py-2.5 font-medium">Branch</th>
+                  <th className="px-4 py-2.5 font-medium">Status</th>
+                  <th className="px-4 py-2.5 font-medium">Place</th>
+                  <th className="px-4 py-2.5 font-medium">Phone</th>
+                </tr>
+              </thead>
+              <tbody>
+                {branches.map((branch) => {
+                  const branchPlace = [branch.city, branch.state]
+                    .map(titleCase)
+                    .filter(Boolean)
+                    .join(', ')
+                  const active = String(branch.status || 'active').toLowerCase() === 'active'
+                  return (
+                    <tr key={branch._id} className="border-b border-border/70 last:border-0">
+                      <td className="px-4 py-3">
+                        <span className="inline-flex items-center gap-2 font-medium text-foreground">
+                          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] bg-[#FBEEF4] text-[var(--studio-primary)]">
+                            <Building2 className="h-3.5 w-3.5" aria-hidden />
+                          </span>
+                          {titleCase(branch.name) || 'Branch'}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3">
+                        <span
+                          className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold capitalize ${
+                            active ? 'bg-emerald-100 text-emerald-800' : 'bg-muted text-muted-foreground'
+                          }`}
+                        >
+                          {branch.status || 'active'}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-muted-foreground">{branchPlace || '—'}</td>
+                      <td className="px-4 py-3 text-muted-foreground">{branch.phoneNumber || '—'}</td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      <form onSubmit={save} className={`space-y-4 ${ownerCardClass}`}>
+        <SectionLabel>Plan controls</SectionLabel>
+        <div className="grid gap-4 md:grid-cols-2">
+          <Field
+            label="Status"
+            info="Trial is the default. Active means you consider them live. Paused and canceled keep the record without treating the plan as in use."
+          >
+            <select
+              value={form.status}
+              onChange={(e) => setForm((f) => ({ ...f, status: e.target.value }))}
+              className={fieldClass}
+            >
+              {STATUSES.map((s) => (
+                <option key={s} value={s}>
+                  {s}
+                </option>
+              ))}
+            </select>
+          </Field>
+
+          <Field label="Trial ends" info="Optional date for when the trial should end. Leave blank if you have not set one.">
+            <input
+              type="date"
+              value={form.trialEndsAt}
+              onChange={(e) => setForm((f) => ({ ...f, trialEndsAt: e.target.value }))}
+              className={fieldClass}
+            />
+          </Field>
+
+          <label className="flex items-start gap-3 rounded-xl border border-border bg-[var(--studio-primary-light)] px-3 py-3 text-sm md:col-span-2">
+            <input
+              type="checkbox"
+              className="mt-1 accent-[var(--studio-primary)]"
+              checked={form.kiraEnabled}
+              onChange={(e) => setForm((f) => ({ ...f, kiraEnabled: e.target.checked }))}
+            />
+            <span>
+              <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
+                Enable Kira
+                <InfoTip text="Optional AI texting and calling. Adds $299 per location and 1,000 outbound SMS on top of Core’s 3,000." />
+              </span>
+              <span className="mt-0.5 block text-muted-foreground">$299 / location · +1,000 SMS</span>
+            </span>
+          </label>
+
+          <Field
+            label="Outbound SMS used"
+            info="Manual stand-in until automatic metering is connected. Leave blank if you do not know the number. Used only for the invoice preview."
+          >
+            <input
+              type="number"
+              min="0"
+              value={form.outboundSmsUsed}
+              onChange={(e) => setForm((f) => ({ ...f, outboundSmsUsed: e.target.value }))}
+              className={fieldClass}
+              placeholder="Unknown"
+            />
+          </Field>
+
+          <Field
+            label="Call minutes used"
+            info="Tracked for visibility. V1 does not charge for voice minutes."
+          >
+            <input
+              type="number"
+              min="0"
+              value={form.callMinutesUsed}
+              onChange={(e) => setForm((f) => ({ ...f, callMinutesUsed: e.target.value }))}
+              className={fieldClass}
+              placeholder="Unknown"
+            />
+          </Field>
+
+          <div className="md:col-span-2">
+            <Field label="Internal notes" info="Only Cadance owners see this. It does not appear on the studio’s billing page.">
+              <textarea
+                rows={3}
+                value={form.notes}
+                onChange={(e) => setForm((f) => ({ ...f, notes: e.target.value }))}
+                className={fieldClass}
+              />
+            </Field>
+          </div>
+        </div>
+
+        {error ? <p className="text-sm text-destructive">{error}</p> : null}
+        {savedMsg ? (
+          <p className="flex items-center gap-1.5 text-sm text-emerald-700">
+            <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden /> {savedMsg}
+          </p>
+        ) : null}
+
+        <button
+          type="submit"
+          disabled={saving}
+          style={{ background: 'linear-gradient(135deg, #c42a77 0%, #8a0f4d 100%)' }}
+          className="inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:brightness-110 disabled:opacity-60"
+        >
+          {saving ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Save className="h-4 w-4" aria-hidden />}
+          {saving ? 'Saving…' : 'Save changes'}
+        </button>
+      </form>
+
+      <InvoicePreviewCard studio={studio} />
+    </div>
+  )
+}
