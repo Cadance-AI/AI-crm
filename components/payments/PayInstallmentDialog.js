@@ -141,17 +141,37 @@ export default function PayInstallmentDialog({
   }
 
   // A flexible schedule promises the full balance gets collected. If this installment is
-  // paid (or linked) for less than its scheduled amount, keep the shortfall as its own
-  // pending payment on the same due date — do not fold it into later installments
-  // (that turned $400 + $1000 into one $1200 after a $200 partial pay).
+  // paid (or linked) for less than its scheduled amount, the shortfall moves onto the
+  // other pending installments, or into a new one. Returns false if that failed.
   async function rescheduleShortfall(num) {
     const shortfall = Number((installment.amount - num).toFixed(2));
     if (billingType !== "flexible" || shortfall <= 0.01 || rescheduledRef.current) return true;
-    const addRes = await api.post(`/api/payment-plan/${plan._id}/installment`, {
-      dueDate: new Date(installment.dueDate).toISOString().slice(0, 10),
-      amount: shortfall,
-    });
-    const ok = addRes.success;
+    const otherPending = plan.installments
+      .map((i, idx) => ({ ...i, idx }))
+      .filter((i) => i.idx !== installmentIndex && i.status === "pending");
+    let ok;
+    if (otherPending.length > 0) {
+      const base = Math.floor((shortfall / otherPending.length) * 100) / 100;
+      const results = await Promise.all(
+        otherPending.map((i, i2) => {
+          const bump =
+            i2 === otherPending.length - 1
+              ? Number((shortfall - base * (otherPending.length - 1)).toFixed(2))
+              : base;
+          return api.patch(`/api/payment-plan/${plan._id}/installment/${i.idx}/due-date`, {
+            dueDate: new Date(i.dueDate).toISOString().slice(0, 10),
+            amount: Number((Number(i.amount) + bump).toFixed(2)),
+          });
+        }),
+      );
+      ok = results.every((r) => r.success);
+    } else {
+      const addRes = await api.post(`/api/payment-plan/${plan._id}/installment`, {
+        dueDate: new Date(installment.dueDate).toISOString().slice(0, 10),
+        amount: shortfall,
+      });
+      ok = addRes.success;
+    }
     if (ok) rescheduledRef.current = true;
     return ok;
   }

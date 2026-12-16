@@ -1980,8 +1980,7 @@ function AddInstallmentDialog({ open, onClose, plan, outstanding, onSuccess }) {
   // already-scheduled row can be re-dated/re-amounted but not removed.
   // Loaded rows are immediately reconciled against `target` — if the schedule
   // had drifted from the real outstanding balance, opening this panel is
-  // Load the live pending schedule as-is — do not equal-split on open, or a
-  // custom $400 / $1000 plan gets rewritten the moment staff hit + Add Payment.
+  // what fixes it, rather than making staff notice and correct it by hand.
   useEffect(() => {
     if (open && plan) {
       const pending = plan.installments
@@ -1993,7 +1992,7 @@ function AddInstallmentDialog({ open, onClose, plan, outstanding, onSuccess }) {
           dueDate: new Date(inst.dueDate).toISOString().slice(0, 10),
           amount: Number(inst.amount).toFixed(2),
         }));
-      setRows(pending);
+      setRows(splitEvenly(pending, target));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, plan]);
@@ -2026,19 +2025,12 @@ function AddInstallmentDialog({ open, onClose, plan, outstanding, onSuccess }) {
   }
 
   function addRow() {
-    setRows((prev) => {
-      const scheduled = prev.reduce((sum, r) => sum + (Number(r.amount) || 0), 0);
-      const leftover = Math.max(0, Number((target - scheduled).toFixed(2)));
-      return [
-        ...prev,
-        {
-          _key: String(Date.now() + Math.random()),
-          origIdx: null,
-          dueDate: "",
-          amount: leftover > 0 ? leftover.toFixed(2) : "",
-        },
-      ];
-    });
+    setRows((prev) =>
+      splitEvenly(
+        [...prev, { _key: String(Date.now() + Math.random()), origIdx: null, dueDate: "", amount: "" }],
+        target,
+      ),
+    );
   }
 
   // A row not yet saved just drops out locally. An already-scheduled row
@@ -2048,7 +2040,7 @@ function AddInstallmentDialog({ open, onClose, plan, outstanding, onSuccess }) {
   // closes and the parent reloads the plan fresh.
   async function removeRow(row) {
     if (row.origIdx == null) {
-      setRows((prev) => prev.filter((r) => r._key !== row._key));
+      setRows((prev) => splitEvenly(prev.filter((r) => r._key !== row._key), target));
       return;
     }
     if (!window.confirm(`Remove the $${Number(row.amount).toFixed(2)} payment due ${row.dueDate}?`)) return;

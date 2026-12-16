@@ -768,17 +768,8 @@ export function CreateEventPurchaseDialog({ open, onClose, onCreated, initialCus
   }
   function addFlexFuturePayment() {
     setFlexFuturePayments((prev) => {
-      const remaining = payable - flexInitialAmountN
-      const scheduled = prev.reduce((sum, r) => sum + (Number(r.amount) || 0), 0)
-      const leftover = Math.max(0, Number((remaining - scheduled).toFixed(2)))
-      return [
-        ...prev,
-        {
-          _key: String(Date.now() + Math.random()),
-          dueDate: '',
-          amount: leftover > 0 ? leftover.toFixed(2) : '',
-        },
-      ]
+      const rows = [...prev, { _key: String(Date.now() + Math.random()), dueDate: '', amount: '' }]
+      return splitFlexEvenly(rows, payable - flexInitialAmountN)
     })
   }
   function updateFlexFuturePayment(key, field, value) {
@@ -792,7 +783,10 @@ export function CreateEventPurchaseDialog({ open, onClose, onCreated, initialCus
     })
   }
   function removeFlexFuturePayment(key) {
-    setFlexFuturePayments((prev) => prev.filter((r) => r._key !== key))
+    setFlexFuturePayments((prev) => {
+      const rows = prev.filter((r) => r._key !== key)
+      return splitFlexEvenly(rows, payable - flexInitialAmountN)
+    })
   }
 
   async function submit() {
