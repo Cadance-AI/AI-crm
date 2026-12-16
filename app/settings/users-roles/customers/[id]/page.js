@@ -208,6 +208,24 @@ function IssueRefundDialog({ open, onClose, payment, customerID, onSuccess }) {
   const [notes, setNotes] = useState("");
   const [saving, setSaving] = useState(false);
   const toast = useToast();
+  const maxRefundable = Math.max(
+    0,
+    Number(
+      payment?.refundableRemaining ??
+        payment?.amount ??
+        0,
+    ),
+  );
+  const enteredAmount = parseFloat(amount);
+  const overRemaining =
+    amount !== "" && !isNaN(enteredAmount) && enteredAmount > maxRefundable;
+
+  useEffect(() => {
+    if (!open || !payment) return;
+    setAmount(maxRefundable > 0 ? maxRefundable.toFixed(2) : "");
+    setDestination("");
+    setNotes("");
+  }, [open, payment, maxRefundable]);
 
   function reset() {
     setAmount("");
@@ -218,12 +236,13 @@ function IssueRefundDialog({ open, onClose, payment, customerID, onSuccess }) {
   async function handleSubmit(e) {
     e.preventDefault();
     const num = parseFloat(amount);
-    if (isNaN(num) || num <= 0 || !destination) return;
+    if (isNaN(num) || num <= 0 || num > maxRefundable || !destination) return;
     setSaving(true);
-    // The endpoint refunds against a customer's payments, not a paymentID — it was being
-    // sent one, so the required fields were missing and every refund failed.
+    // Bind the refund to this Payment History row so a new payment cannot reopen
+    // Refund on an already fully refunded earlier charge (per-payment remaining).
     const res = await api.post("/api/payment/refund", {
       customerID,
+      paymentID: payment._id,
       enrollmentID: refIdOf(payment.enrollmentID) || undefined,
       method: destination,
       amount: num,
@@ -250,36 +269,68 @@ function IssueRefundDialog({ open, onClose, payment, customerID, onSuccess }) {
         }
       }}
     >
-      <DialogContent className="max-w-sm">
+      <DialogContent className="max-w-md">
         <DialogHeader>
           <DialogTitle>Issue Refund</DialogTitle>
         </DialogHeader>
         {payment && (
-          <p className="text-[12px] text-muted-foreground -mt-1">
-            Original payment:{" "}
-            <span className="text-foreground font-medium">
-              ${Number(payment.amount).toFixed(2)}
-            </span>{" "}
-            via {payment.method}
-          </p>
+          <div className="grid grid-cols-2 gap-2">
+            <div className="rounded-xl border border-border bg-muted/30 px-3 py-2.5">
+              <p className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+                Original payment
+              </p>
+              <p className="mt-0.5 text-[16px] font-semibold text-foreground">
+                ${Number(payment.amount).toFixed(2)}
+              </p>
+              <p className="text-[11px] capitalize text-muted-foreground">
+                via {payment.method}
+              </p>
+            </div>
+            <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2.5">
+              <p className="text-[10px] font-medium uppercase tracking-wide text-rose-600">
+                Left to refund
+              </p>
+              <p className="mt-0.5 text-[16px] font-semibold text-rose-700">
+                ${maxRefundable.toFixed(2)}
+              </p>
+              <p className="text-[11px] text-rose-600/80">
+                {maxRefundable < Number(payment.amount)
+                  ? "Partial remaining"
+                  : "Full amount available"}
+              </p>
+            </div>
+          </div>
         )}
-        <form onSubmit={handleSubmit} className="space-y-4 mt-2">
+        <form onSubmit={handleSubmit} className="space-y-4 mt-3">
           <FormField label="Refund amount" required>
             <div className="relative">
-              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[13px] text-muted-foreground">
+              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[13px] font-medium text-rose-600">
                 $
               </span>
               <input
                 type="number"
                 min="0.01"
                 step="any"
-                max={payment?.amount}
+                max={maxRefundable}
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
                 placeholder="0.00"
-                className="h-9 w-full rounded-lg border border-border bg-background pl-7 pr-3 text-[13px] outline-none focus:border-primary"
+                aria-invalid={overRemaining}
+                className={`h-10 w-full rounded-lg border pl-7 pr-3 text-[14px] font-medium outline-none focus:ring-2 ${
+                  overRemaining
+                    ? "border-rose-500 bg-rose-50 focus:border-rose-500 focus:ring-rose-100"
+                    : "border-rose-200 bg-rose-50/40 focus:border-rose-400 focus:ring-rose-100"
+                }`}
               />
             </div>
+            {overRemaining && (
+              <p className="mt-1.5 flex items-start gap-1.5 text-[12px] text-rose-700">
+                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                <span>
+                  Only ${maxRefundable.toFixed(2)} is left to refund. Enter that amount or less.
+                </span>
+              </p>
+            )}
           </FormField>
           <fieldset className="space-y-2">
             <legend className="mb-1.5 text-[12px] font-medium text-muted-foreground">
@@ -288,9 +339,9 @@ function IssueRefundDialog({ open, onClose, payment, customerID, onSuccess }) {
             {REFUND_DESTINATIONS.map((d) => (
               <label
                 key={d.value}
-                className={`flex items-start gap-2.5 rounded-lg border p-3 cursor-pointer transition-colors ${
+                className={`flex items-start gap-2.5 rounded-xl border p-3 cursor-pointer transition-colors ${
                   destination === d.value
-                    ? "border-primary bg-primary/5"
+                    ? "border-rose-300 bg-rose-50 ring-1 ring-rose-200"
                     : "border-border hover:bg-muted/40"
                 }`}
               >
@@ -333,7 +384,14 @@ function IssueRefundDialog({ open, onClose, payment, customerID, onSuccess }) {
             <Button
               type="submit"
               size="sm"
-              disabled={saving || !amount || !destination}
+              disabled={
+                saving ||
+                !destination ||
+                maxRefundable <= 0 ||
+                !amount ||
+                parseFloat(amount) <= 0 ||
+                parseFloat(amount) > maxRefundable
+              }
               className="bg-rose-600 hover:bg-rose-700 text-white"
             >
               {saving ? "Refunding…" : "Issue Refund"}
@@ -5873,6 +5931,19 @@ function PaymentsTab({ customerID }) {
               </thead>
               <tbody>
                 {payments.map((p, i) => {
+                  const refundableRemaining = Math.max(
+                    0,
+                    Number(p.refundableRemaining ?? 0),
+                  );
+                  const canRefund =
+                    p.type !== "refund" &&
+                    p.status === "completed" &&
+                    refundableRemaining > 0;
+                  const fullyRefunded =
+                    p.type !== "refund" &&
+                    p.status === "completed" &&
+                    refundableRemaining <= 0;
+
                   return (
                     <tr
                       key={p._id}
@@ -5898,7 +5969,7 @@ function PaymentsTab({ customerID }) {
                         {p.enrollmentID?.package?.packageName ?? "—"}
                       </td>
                       <td className="px-4 py-3 text-muted-foreground">
-                        {p.processedBy?.name ?? "—"}
+                        {p.processedBy?.name || p.originalStaffName || "—"}
                       </td>
                       <td className="px-4 py-3">
                         <span
@@ -5913,17 +5984,26 @@ function PaymentsTab({ customerID }) {
                           {p.status}
                         </span>
                       </td>
-                      <td className="px-4 py-3">
-                        {p.type !== "refund" && p.status === "completed" && (
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            className="h-7 px-2 text-[11px] text-muted-foreground hover:text-rose-600"
+                      <td className="px-4 py-3 whitespace-nowrap">
+                        {canRefund ? (
+                          <button
+                            type="button"
+                            className="inline-flex h-7 items-center gap-1.5 rounded-full border border-rose-200 bg-rose-50 px-2.5 text-[11px] font-medium text-rose-700 transition-colors hover:bg-rose-100"
                             onClick={() => setRefundTarget(p)}
                           >
-                            <RotateCcw className="h-3 w-3 mr-1" /> Refund
-                          </Button>
-                        )}
+                            <RotateCcw className="h-3 w-3" />
+                            Refund
+                            {refundableRemaining < Number(p.amount) && (
+                              <span className="rounded-full bg-rose-600 px-1.5 py-px text-[10px] font-semibold text-white">
+                                ${refundableRemaining.toFixed(2)}
+                              </span>
+                            )}
+                          </button>
+                        ) : fullyRefunded ? (
+                          <span className="inline-flex items-center rounded-full bg-success/10 px-2 py-0.5 text-[11px] font-medium text-success">
+                            Fully refunded
+                          </span>
+                        ) : null}
                       </td>
                     </tr>
                   );
