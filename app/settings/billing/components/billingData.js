@@ -1,110 +1,109 @@
-export const PLAN_CATALOG = [
-  {
-    id: 'starter',
-    name: 'Starter',
-    price: '$299/mo',
-    seats: '3 seats',
-    aiCalls: '2,000 AI calls',
-    includes: ['CRM Pipeline', 'Inbox', 'Basic Integrations'],
-  },
-  {
-    id: 'growth',
-    name: 'Growth',
-    price: '$699/mo',
-    seats: '10 seats',
-    aiCalls: '10,000 AI calls',
-    includes: ['CRM + AI Agent', 'Human Queue', 'Meta + HubSpot Sync'],
-  },
-  {
-    id: 'scale',
-    name: 'Scale',
-    price: '$1,499/mo',
-    seats: 'Unlimited seats',
-    aiCalls: '35,000 AI calls',
-    includes: ['White-label', 'Priority Support', 'Advanced Reporting'],
-  },
-]
+/**
+ * Cadance Billing V1 — catalog and invoice math from the product SS.
+ * One Core subscription + optional Kira add-on, priced per location.
+ * Live card checkout is off; this powers Account & Billing UI and counters.
+ */
 
-export const INITIAL_CUSTOMERS = [
-  {
-    id: 'cust-1001',
-    studioName: 'Miami Dance Collective',
-    owner: 'Sarah Mills',
-    email: 'ops@miamidancecollective.com',
-    plan: 'Scale',
-    monthlyAmount: 1499,
-    status: 'Active',
-    seatsUsed: 18,
-    seatsLimit: 999,
-    aiCallsUsed: 21240,
-    aiCallsLimit: 35000,
-    importedLeads: 1860,
-    activeIntegrations: ['Meta', 'HubSpot'],
-    nextBillingDate: '2026-05-03T00:00:00.000Z',
-    paymentMethod: 'Visa •••• 4242',
-  },
-  {
-    id: 'cust-1002',
-    studioName: 'Austin Rhythm Academy',
-    owner: 'David Chen',
-    email: 'billing@austinrhythm.co',
-    plan: 'Growth',
-    monthlyAmount: 699,
-    status: 'Active',
-    seatsUsed: 8,
-    seatsLimit: 10,
-    aiCallsUsed: 6840,
-    aiCallsLimit: 10000,
-    importedLeads: 924,
-    activeIntegrations: ['Meta'],
-    nextBillingDate: '2026-04-29T00:00:00.000Z',
-    paymentMethod: 'Mastercard •••• 1188',
-  },
-  {
-    id: 'cust-1003',
-    studioName: 'LA Movement Hub',
-    owner: 'Priya Shah',
-    email: 'accounts@lamovementhub.com',
-    plan: 'Starter',
-    monthlyAmount: 299,
-    status: 'Past Due',
-    seatsUsed: 3,
-    seatsLimit: 3,
-    aiCallsUsed: 2230,
-    aiCallsLimit: 2000,
-    importedLeads: 320,
-    activeIntegrations: ['HubSpot'],
-    nextBillingDate: '2026-04-12T00:00:00.000Z',
-    paymentMethod: 'Amex •••• 7722',
-  },
-  {
-    id: 'cust-1004',
-    studioName: 'Dallas Kids Dance',
-    owner: 'Noah Carter',
-    email: 'owner@dallaskidsdance.com',
-    plan: 'Growth',
-    monthlyAmount: 699,
-    status: 'Trial',
-    seatsUsed: 4,
-    seatsLimit: 10,
-    aiCallsUsed: 780,
-    aiCallsLimit: 10000,
-    importedLeads: 104,
-    activeIntegrations: [],
-    nextBillingDate: '2026-05-18T00:00:00.000Z',
-    paymentMethod: 'No card yet',
-  },
-]
+export const CORE = {
+  id: 'core',
+  name: 'Core',
+  kind: 'subscription',
+  pricePerLocation: 399,
+  outboundSmsIncluded: 3000,
+  description: 'The CRM. Includes 3,000 outbound SMS segments per billing cycle.',
+  includes: [
+    'Full CRM for the studio',
+    '3,000 outbound SMS segments per location / cycle',
+    'Inbound + outbound SMS tracked',
+    'Call minutes tracked (no voice charge in V1)',
+  ],
+}
 
-export const INVOICES = [
-  { id: 'INV-4821', customer: 'Miami Dance Collective', amount: 1499, status: 'Paid', dueDate: '2026-04-03T00:00:00.000Z' },
-  { id: 'INV-4822', customer: 'Austin Rhythm Academy', amount: 699, status: 'Paid', dueDate: '2026-03-29T00:00:00.000Z' },
-  { id: 'INV-4823', customer: 'LA Movement Hub', amount: 299, status: 'Overdue', dueDate: '2026-04-12T00:00:00.000Z' },
-  { id: 'INV-4824', customer: 'Dallas Kids Dance', amount: 0, status: 'Trial', dueDate: '2026-05-18T00:00:00.000Z' },
-]
+export const KIRA = {
+  id: 'kira',
+  name: 'Kira',
+  kind: 'add_on',
+  pricePerLocation: 299,
+  outboundSmsIncluded: 1000,
+  description:
+    'Optional AI texting and calling. Adds 1,000 outbound SMS segments per cycle, for 4,000 total with Core.',
+  includes: [
+    'AI texting and calling (Kira)',
+    '+1,000 outbound SMS segments per location / cycle',
+    'Same add-on structure for future agents',
+  ],
+}
 
-export function formatMoney(value) {
-  return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(value)
+/** @deprecated use CORE / KIRA — kept so older imports do not break */
+export const PLAN_CATALOG = [CORE, KIRA]
+
+export const SMS_OVERAGE_RATE = 0.03
+
+export function outboundSmsAllowance({ kiraEnabled = false } = {}) {
+  return CORE.outboundSmsIncluded + (kiraEnabled ? KIRA.outboundSmsIncluded : 0)
+}
+
+/**
+ * Invoice lines for one billing cycle, per the V1 SS.
+ * Voice minutes are tracked elsewhere; they never appear as a charge here.
+ */
+export function buildCadanceInvoicePreview({
+  locationCount = 1,
+  kiraEnabled = false,
+  outboundSmsUsed = 0,
+} = {}) {
+  const locations = Math.max(0, Number(locationCount) || 0)
+  const smsUsed = Math.max(0, Number(outboundSmsUsed) || 0)
+  const perLocationAllowance = outboundSmsAllowance({ kiraEnabled })
+  // Spec example is per location; N locations get N × the cycle allowance.
+  const totalAllowance = perLocationAllowance * Math.max(locations, 1)
+  const overage = Math.max(0, smsUsed - totalAllowance)
+  const overageAmount = Number((overage * SMS_OVERAGE_RATE).toFixed(2))
+
+  const lines = [
+    {
+      id: 'core',
+      label: `Core subscription × ${locations} location${locations === 1 ? '' : 's'}`,
+      amount: Number((CORE.pricePerLocation * locations).toFixed(2)),
+    },
+  ]
+  if (kiraEnabled) {
+    lines.push({
+      id: 'kira',
+      label: `Kira add-on × ${locations} location${locations === 1 ? '' : 's'}`,
+      amount: Number((KIRA.pricePerLocation * locations).toFixed(2)),
+    })
+  }
+  if (overage > 0) {
+    lines.push({
+      id: 'sms-overage',
+      label: `SMS overage (${overage.toLocaleString()} segments × $${SMS_OVERAGE_RATE.toFixed(2)})`,
+      amount: overageAmount,
+    })
+  }
+
+  const total = Number(lines.reduce((sum, line) => sum + line.amount, 0).toFixed(2))
+
+  return {
+    lines,
+    total,
+    totalAllowance,
+    overageSegments: overage,
+    overageAmount,
+    voiceCharge: 0,
+  }
+}
+
+export const INITIAL_CUSTOMERS = []
+export const INVOICES = []
+
+export function formatMoney(value, { cents = false } = {}) {
+  return new Intl.NumberFormat('en-US', {
+    style: 'currency',
+    currency: 'USD',
+    maximumFractionDigits: cents ? 2 : 0,
+    minimumFractionDigits: cents ? 2 : 0,
+  }).format(Number(value) || 0)
 }
 
 export function formatDate(value) {

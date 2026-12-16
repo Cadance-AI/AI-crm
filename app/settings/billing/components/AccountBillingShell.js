@@ -15,10 +15,9 @@ export const ACCOUNT_NAV = [
     id: 'usage',
     label: 'Usage & Limits',
     items: [
-      { id: 'seats', label: 'Seats' },
       { id: 'locations', label: 'Locations' },
-      { id: 'ai-replies', label: 'AI Replies' },
-      { id: 'phone-minutes', label: 'Phone Minutes' },
+      { id: 'sms', label: 'SMS Segments' },
+      { id: 'call-minutes', label: 'Call Minutes' },
     ],
   },
   {

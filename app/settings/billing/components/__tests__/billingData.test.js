@@ -1,0 +1,62 @@
+import { describe, expect, it } from 'vitest'
+import {
+  CORE,
+  KIRA,
+  SMS_OVERAGE_RATE,
+  buildCadanceInvoicePreview,
+  outboundSmsAllowance,
+} from '../billingData'
+
+describe('Cadance Billing V1 catalog', () => {
+  it('prices Core and Kira per location from the SS', () => {
+    expect(CORE.pricePerLocation).toBe(399)
+    expect(KIRA.pricePerLocation).toBe(299)
+    expect(CORE.outboundSmsIncluded).toBe(3000)
+    expect(KIRA.outboundSmsIncluded).toBe(1000)
+    expect(SMS_OVERAGE_RATE).toBe(0.03)
+  })
+
+  it('SMS allowance is 3000 on Core and 4000 with Kira', () => {
+    expect(outboundSmsAllowance({ kiraEnabled: false })).toBe(3000)
+    expect(outboundSmsAllowance({ kiraEnabled: true })).toBe(4000)
+  })
+})
+
+describe('buildCadanceInvoicePreview', () => {
+  it('matches the SS example: 1 location, Core + Kira, 4500 outbound SMS → $713', () => {
+    const preview = buildCadanceInvoicePreview({
+      locationCount: 1,
+      kiraEnabled: true,
+      outboundSmsUsed: 4500,
+    })
+    expect(preview.lines.map((l) => l.id)).toEqual(['core', 'kira', 'sms-overage'])
+    expect(preview.lines[0].amount).toBe(399)
+    expect(preview.lines[1].amount).toBe(299)
+    expect(preview.overageSegments).toBe(500)
+    expect(preview.overageAmount).toBe(15)
+    expect(preview.total).toBe(713)
+    expect(preview.voiceCharge).toBe(0)
+  })
+
+  it('Core only with no overage has a single line', () => {
+    const preview = buildCadanceInvoicePreview({
+      locationCount: 2,
+      kiraEnabled: false,
+      outboundSmsUsed: 1000,
+    })
+    expect(preview.lines).toHaveLength(1)
+    expect(preview.lines[0].amount).toBe(798)
+    expect(preview.total).toBe(798)
+    expect(preview.overageSegments).toBe(0)
+  })
+
+  it('never adds a voice charge even when minutes are tracked elsewhere', () => {
+    const preview = buildCadanceInvoicePreview({
+      locationCount: 1,
+      kiraEnabled: false,
+      outboundSmsUsed: 0,
+    })
+    expect(preview.voiceCharge).toBe(0)
+    expect(preview.lines.every((l) => l.id !== 'voice')).toBe(true)
+  })
+})

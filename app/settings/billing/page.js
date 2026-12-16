@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import MainLayout from '@/components/layout/MainLayout'
 import { getCurrentUser } from '@/lib/auth'
 import api from '@/lib/api'
@@ -9,8 +9,16 @@ import UsageMeter from './components/UsageMeter'
 import InvoicesTab from './components/InvoicesTab'
 import PlansTab from './components/PlansTab'
 import TipsTab from './components/TipsTab'
+import CadanceInvoicePreview from './components/CadanceInvoicePreview'
 import { BouncedCheckFeeSettings } from './components/OverviewTab'
-import { PLAN_CATALOG, formatMoney } from './components/billingData'
+import {
+  CORE,
+  KIRA,
+  SMS_OVERAGE_RATE,
+  buildCadanceInvoicePreview,
+  formatMoney,
+  outboundSmsAllowance,
+} from './components/billingData'
 
 function countFrom(payload) {
   if (Array.isArray(payload)) return payload.length
@@ -23,7 +31,7 @@ function countFrom(payload) {
 function ReservedSlot({ title, children }) {
   return (
     <section className="rounded-2xl border border-dashed border-border bg-card p-5 shadow-sm">
-      <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Reserved for Cadance plan billing</p>
+      <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Cadance Billing V1</p>
       <h2 className="mt-1 text-sm font-semibold text-foreground">{title}</h2>
       <p className="mt-2 text-sm leading-6 text-muted-foreground">{children}</p>
     </section>
@@ -35,8 +43,11 @@ export default function BillingPage() {
   const [payments, setPayments] = useState([])
   const [activePackages, setActivePackages] = useState([])
   const [loadingBilling, setLoadingBilling] = useState(true)
-  const [seatsUsed, setSeatsUsed] = useState(null)
   const [locationsUsed, setLocationsUsed] = useState(null)
+  // V1 counters — wired when SMS/call metering lands. Until then meters show empty used.
+  const [kiraEnabled] = useState(false)
+  const [outboundSmsUsed] = useState(null)
+  const [callMinutesUsed] = useState(null)
   const [account, setAccount] = useState({ name: 'Studio', email: '', contact: '' })
 
   useEffect(() => {
@@ -48,20 +59,30 @@ export default function BillingPage() {
     })
 
     async function loadBillingData() {
-      const [payRes, pkgRes, userRes, locationRes] = await Promise.all([
+      const [payRes, pkgRes, locationRes] = await Promise.all([
         api.get('/api/payment?limit=50'),
         api.get('/api/customer-package?status=active&limit=100'),
-        api.get('/api/user?limit=200&status=active'),
         api.get('/api/location?limit=200'),
       ])
       if (payRes.success) setPayments(payRes.data || [])
       if (pkgRes.success) setActivePackages(pkgRes.data || [])
-      if (userRes.success) setSeatsUsed(userRes.pagination?.total ?? countFrom(userRes.data))
       if (locationRes.success) setLocationsUsed(locationRes.pagination?.total ?? countFrom(locationRes.data))
       setLoadingBilling(false)
     }
     loadBillingData()
   }, [])
+
+  const locationCount = locationsUsed == null ? 1 : Math.max(1, locationsUsed)
+  const smsAllowance = outboundSmsAllowance({ kiraEnabled }) * locationCount
+  const invoicePreview = useMemo(
+    () =>
+      buildCadanceInvoicePreview({
+        locationCount,
+        kiraEnabled,
+        outboundSmsUsed: outboundSmsUsed ?? 0,
+      }),
+    [locationCount, kiraEnabled, outboundSmsUsed],
+  )
 
   const now = new Date()
   const monthStart = new Date(now.getFullYear(), now.getMonth(), 1)
@@ -75,7 +96,7 @@ export default function BillingPage() {
     .reduce((sum, cp) => sum + Math.max(0, (cp.totalPaid ?? 0) - (cp.amountCollected ?? 0)), 0)
 
   return (
-    <MainLayout title="Account & Billing" subtitle="Studio plan, usage, and family payments">
+    <MainLayout title="Account & Billing" subtitle="Cadance Core, Kira, usage, and family payments">
       <AccountBillingShell active={active} onChange={setActive}>
         {active === 'overview' && (
           <>
@@ -99,15 +120,15 @@ export default function BillingPage() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => setActive('seats')}
+                    onClick={() => setActive('locations')}
                     className="h-9 rounded-full border border-[#cbd6e2] bg-white px-4 text-sm font-medium text-[#33475b] hover:bg-[#f5f8fa]"
                   >
-                    Add seats
+                    Manage locations
                   </button>
                   <button
                     type="button"
                     disabled
-                    title="Plan changes are handled by Cadance while checkout is off"
+                    title="Live Cadance checkout is off in V1"
                     className="h-9 rounded-full bg-[#ff7a59] px-4 text-sm font-semibold text-white"
                   >
                     Talk to Sales
@@ -124,16 +145,26 @@ export default function BillingPage() {
                 <div>
                   <p className="text-sm text-[#516f90]">Your subscription</p>
                   <ul className="mt-3 space-y-2 text-sm text-[#33475b]">
-                    <li>Cadance plan — assigned when plan billing is connected</li>
-                    <li>{seatsUsed == null ? '—' : seatsUsed} staff seats in use</li>
-                    <li>{locationsUsed == null ? '—' : locationsUsed} locations</li>
+                    <li>
+                      Core — {formatMoney(CORE.pricePerLocation)}/location/mo
+                    </li>
+                    <li>
+                      Kira — {kiraEnabled ? 'enabled' : 'not enabled'} ({formatMoney(KIRA.pricePerLocation)}/location/mo)
+                    </li>
+                    <li>
+                      {locationsUsed == null ? '—' : locationsUsed} location
+                      {locationsUsed === 1 ? '' : 's'}
+                    </li>
                   </ul>
                 </div>
                 <div>
                   <p className="text-sm text-[#516f90]">Your Next Payment</p>
-                  <p className="mt-2 text-[28px] font-semibold leading-none text-[#33475b]">—</p>
+                  <p className="mt-2 text-[28px] font-semibold leading-none text-[#33475b]">
+                    {formatMoney(invoicePreview.total, { cents: true })}
+                  </p>
                   <p className="mt-2 text-sm text-[#516f90]">
-                    The Cadance invoice appears here when checkout is on.
+                    Preview: Core{kiraEnabled ? ' + Kira' : ''}
+                    {invoicePreview.overageSegments > 0 ? ' + SMS overage' : ''}. Checkout is off.
                   </p>
                   <p className="mt-3 text-sm text-[#33475b]">No card on file</p>
                   <button
@@ -144,98 +175,100 @@ export default function BillingPage() {
                     View invoices
                   </button>
                   <p className="mt-2 text-xs text-[#516f90]">
-                    Family payments this month: {loadingBilling ? '—' : formatMoney(totalCollected)}. Outstanding: {loadingBilling ? '—' : formatMoney(outstanding)}.
+                    Family payments this month: {loadingBilling ? '—' : formatMoney(totalCollected)}. Outstanding:{' '}
+                    {loadingBilling ? '—' : formatMoney(outstanding)}.
                   </p>
                 </div>
                 <div>
                   <p className="text-sm text-[#516f90]">Next Renewal</p>
                   <p className="mt-2 text-[28px] font-semibold leading-none text-[#33475b]">—</p>
-                  <p className="mt-2 text-sm text-[#516f90]">Renewal date follows the Cadance plan.</p>
-                  <p className="mt-1 text-sm text-[#516f90]">Billed monthly once a plan is assigned.</p>
+                  <p className="mt-2 text-sm text-[#516f90]">Billed monthly per location once Cadance checkout is on.</p>
+                  <p className="mt-1 text-sm text-[#516f90]">
+                    SMS overage at ${SMS_OVERAGE_RATE.toFixed(2)}/outbound segment after the allowance.
+                  </p>
                 </div>
               </div>
             </section>
 
             <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
               <UsageMeter
-                title="Seats"
-                used={seatsUsed}
-                limit={null}
-                unit="staff seats"
-                tier="Included seats come from the Cadance plan"
-                primaryLabel="Add seats"
-                onPrimary={() => setActive('seats')}
+                title="SMS Segments"
+                used={outboundSmsUsed}
+                limit={smsAllowance}
+                unit="outbound segments"
+                tier={`${smsAllowance.toLocaleString()} outbound included (${kiraEnabled ? 'Core + Kira' : 'Core only'}) × locations`}
+                primaryLabel="View usage"
+                onPrimary={() => setActive('sms')}
                 secondaryLabel="Manage usage"
-                onSecondary={() => setActive('seats')}
-                note="The bar fills when the plan’s seat limit is connected."
+                onSecondary={() => setActive('sms')}
+                note="Inbound and outbound are tracked. Only outbound draws the allowance. Extra outbound segments cost $0.03 each."
               />
               <UsageMeter
-                title="AI Replies"
-                used={null}
+                title="Call Minutes"
+                used={callMinutesUsed}
                 limit={null}
-                unit="replies"
-                tier="Monthly reply allowance"
-                primaryLabel="Add credits"
-                primaryDisabled
+                unit="connected minutes"
+                tier="Tracked for every connected call — staff and AI"
+                primaryLabel="View usage"
+                onPrimary={() => setActive('call-minutes')}
                 secondaryLabel="Manage usage"
-                onSecondary={() => setActive('ai-replies')}
-                note="Reply usage, the 80 percent warning, and the trial cap land here with plan billing."
+                onSecondary={() => setActive('call-minutes')}
+                note="No voice charge in V1. A transfer from AI to staff counts as one call; connected time is counted once."
               />
             </div>
           </>
         )}
 
         {active === 'plans' && (
-          <>
-            <PlansTab plans={PLAN_CATALOG} />
-            <ReservedSlot title="Cadance plan cards">
-              These plan cards stay the studio software plans. When Cadance plan billing is added, this section can show the live plan, seats, locations, and whether card checkout is on. Prices stay hidden until they are approved.
-            </ReservedSlot>
-          </>
+          <PlansTab kiraEnabled={kiraEnabled} locationCount={locationCount} />
         )}
 
-        {active === 'seats' && (
-          <UsageMeter
-            title="Seats"
-            used={seatsUsed}
-            limit={null}
-            unit="staff seats"
-            note="Staff seats in use now. The included seat count belongs to the Cadance plan and is left open for that billing work."
-          />
-        )}
         {active === 'locations' && (
           <UsageMeter
             title="Locations"
             used={locationsUsed}
             limit={null}
             unit="locations"
-            note="Active studio locations. The location allowance belongs to the Cadance plan."
+            tier={`Core ${formatMoney(CORE.pricePerLocation)} + optional Kira ${formatMoney(KIRA.pricePerLocation)} per location / month`}
+            note="Cadance V1 is priced per location. SMS allowances and invoice lines scale with the location count."
           />
         )}
-        {active === 'ai-replies' && (
+        {active === 'sms' && (
           <UsageMeter
-            title="AI replies"
-            used={null}
-            limit={null}
-            unit="replies"
-            note="Reserved for monthly AI replies, the 80 percent warning, and the trial reply cap from Cadance plan billing."
+            title="SMS segments"
+            used={outboundSmsUsed}
+            limit={smsAllowance}
+            unit="outbound segments"
+            tier={`${smsAllowance.toLocaleString()} outbound included this cycle`}
+            note="Track all inbound and outbound segments (staff, workflows, agents). Only outbound draws from the shared allowance. Overage is $0.03 per outbound segment. Counters fill when SMS metering is connected."
           />
         )}
-        {active === 'phone-minutes' && (
+        {active === 'call-minutes' && (
           <UsageMeter
-            title="Phone minutes"
-            used={null}
+            title="Call minutes"
+            used={callMinutesUsed}
             limit={null}
             unit="minutes"
-            note="Reserved for AI phone minutes on the Scale plan. The meter is here so that usage can land without another layout change."
+            tier="No voice pricing in V1"
+            note="Track all connected inbound and outbound minutes by location — staff and AI. Shown on the account for visibility; $0 on the Cadance invoice."
           />
         )}
 
-        {active === 'transactions' && <InvoicesTab payments={payments} loading={loadingBilling} />}
+        {active === 'transactions' && (
+          <div className="space-y-4">
+            <CadanceInvoicePreview
+              locationCount={locationCount}
+              kiraEnabled={kiraEnabled}
+              outboundSmsUsed={outboundSmsUsed ?? 0}
+              callMinutesUsed={callMinutesUsed}
+            />
+            <InvoicesTab payments={payments} loading={loadingBilling} />
+          </div>
+        )}
         {active === 'tips' && <TipsTab />}
         {active === 'payment-methods' && (
           <ReservedSlot title="Payment methods">
-            Card billing for the Cadance plan is not on this branch. This panel is the place for the saved card and invoice list when that billing work is connected. Family card charges stay with the payment screens.
+            Live Cadance card checkout is off in V1. This panel is reserved for the studio&apos;s saved card and Cadance invoices when charging is turned on. Family card charges stay on the student payment screens.
           </ReservedSlot>
         )}
         {active === 'company' && <BouncedCheckFeeSettings />}

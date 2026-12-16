@@ -1,29 +1,76 @@
-import { CheckCircle2, FileText } from 'lucide-react'
+import { CheckCircle2 } from 'lucide-react'
+import { CORE, KIRA, formatMoney } from './billingData'
 
-export default function PlansTab({ plans }) {
+export default function PlansTab({ kiraEnabled = false, locationCount = 1 }) {
+  const locations = Math.max(1, Number(locationCount) || 1)
+
   return (
-    <section className="rounded-2xl border border-border bg-card p-4 shadow-sm">
-      <div className="flex items-center gap-2">
-        <FileText className="h-4 w-4 text-muted-foreground" />
-        <h2 className="text-sm font-semibold text-foreground">Service Plans</h2>
+    <div className="space-y-4">
+      <section className="rounded-lg border border-[#e5e8eb] bg-white p-5 shadow-sm">
+        <h2 className="text-[22px] font-semibold leading-none text-[#33475b]">Subscriptions</h2>
+        <p className="mt-2 text-sm text-[#516f90]">
+          Cadance Billing V1: one Core subscription per location, plus an optional Kira add-on.
+          Lesson and family payments stay on the student screens — not here.
+        </p>
+        <p className="mt-3 text-sm text-[#33475b]">
+          Priced for <span className="font-semibold">{locations}</span> location{locations === 1 ? '' : 's'} in this studio.
+          Live card checkout is off — Talk to Sales for plan changes.
+        </p>
+      </section>
+
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        <PlanCard
+          item={CORE}
+          badge="Base subscription"
+          monthlyTotal={CORE.pricePerLocation * locations}
+          locations={locations}
+          highlighted
+        />
+        <PlanCard
+          item={KIRA}
+          badge={kiraEnabled ? 'Add-on enabled' : 'Optional add-on'}
+          monthlyTotal={KIRA.pricePerLocation * locations}
+          locations={locations}
+          muted={!kiraEnabled}
+        />
       </div>
-      <div className="mt-3 grid grid-cols-1 md:grid-cols-3 gap-3">
-        {plans.map((plan) => (
-          <div key={plan.id} className="rounded-xl border border-border bg-background p-3">
-            <p className="text-sm font-semibold text-foreground">{plan.name}</p>
-            <p className="mt-1 text-lg font-semibold text-[var(--studio-primary)]">{plan.price}</p>
-            <p className="text-xs text-muted-foreground mt-1">{plan.seats} • {plan.aiCalls}</p>
-            <ul className="mt-2 space-y-1 text-xs text-muted-foreground">
-              {plan.includes.map((feature) => (
-                <li key={feature} className="flex items-start gap-1.5">
-                  <CheckCircle2 className="h-3.5 w-3.5 mt-0.5 text-emerald-500" />
-                  <span>{feature}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
+    </div>
+  )
+}
+
+function PlanCard({ item, badge, monthlyTotal, locations, highlighted, muted }) {
+  return (
+    <section
+      className={`rounded-lg border bg-white p-5 shadow-sm ${
+        highlighted ? 'border-[#ff7a59]' : 'border-[#e5e8eb]'
+      } ${muted ? 'opacity-90' : ''}`}
+    >
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-wide text-[#516f90]">{badge}</p>
+          <h3 className="mt-1 text-[22px] font-semibold leading-none text-[#33475b]">{item.name}</h3>
+        </div>
+        <div className="text-right">
+          <p className="text-[22px] font-semibold leading-none text-[#33475b]">
+            {formatMoney(item.pricePerLocation)}
+            <span className="text-sm font-medium text-[#516f90]"> / location / mo</span>
+          </p>
+          <p className="mt-1 text-xs text-[#516f90]">
+            {formatMoney(monthlyTotal)} / mo for {locations} location{locations === 1 ? '' : 's'}
+          </p>
+        </div>
+      </div>
+
+      <p className="mt-4 text-sm leading-6 text-[#516f90]">{item.description}</p>
+
+      <ul className="mt-4 space-y-2 text-sm text-[#33475b]">
+        {item.includes.map((feature) => (
+          <li key={feature} className="flex items-start gap-2">
+            <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#00bda5]" />
+            <span>{feature}</span>
+          </li>
         ))}
-      </div>
+      </ul>
     </section>
   )
 }
