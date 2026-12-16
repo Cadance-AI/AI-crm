@@ -5,3 +5,4 @@
     document.documentElement.classList.toggle('dark', dark);
   } catch (e) {}
 })();
+//
