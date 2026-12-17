@@ -46,7 +46,7 @@ export default function AssignMembershipForm({ customerID, locationID, onSuccess
   // Both back-datable, for members who joined and paid before being entered here.
   const [purchaseDate, setPurchaseDate] = useState(todayDateInput)
   const [paymentDate, setPaymentDate] = useState(todayDateInput)
-  const [method, setMethod] = useState('cash')
+  const [method, setMethod] = useState('terminal')
   const [linkChannel, setLinkChannel] = useState('email')
   const isLink = method === SHARE_LINK_METHOD.value
   const [checkNumber, setCheckNumber] = useState('')
@@ -65,14 +65,21 @@ export default function AssignMembershipForm({ customerID, locationID, onSuccess
   const [notes, setNotes] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [walletBalance, setWalletBalance] = useState(null)
-  const [shortfallMethod, setShortfallMethod] = useState('cash')
+  const [shortfallMethod, setShortfallMethod] = useState('terminal')
   const [walletAmount, setWalletAmount] = useState('')
-  const { ready: cloverReady, provider } = useCardProcessor(locationID)
+  const { ready: cloverReady, provider, loading: processorLoading } = useCardProcessor(locationID)
   // The reader is Stripe-only for memberships; the backend refuses it for other studios.
   const readerAvailable = provider === 'stripe'
   const paymentMethods = readerAvailable ? METHODS_WITH_READER : MEMBERSHIP_METHODS
   const oneTimeShortfallMethods = readerAvailable ? [...SHORTFALL_METHODS, TERMINAL_METHOD] : SHORTFALL_METHODS
   const planShortfallMethods = readerAvailable ? [...PLAN_SHORTFALL_METHODS, TERMINAL_METHOD] : PLAN_SHORTFALL_METHODS
+  // Terminal is only in the picker for Stripe studios — fall back so a non-Stripe
+  // location never lands on a method that isn't offered.
+  useEffect(() => {
+    if (processorLoading) return
+    if (!readerAvailable && method === 'terminal') setMethod('cash')
+    if (!readerAvailable && shortfallMethod === 'terminal') setShortfallMethod('cash')
+  }, [processorLoading, readerAvailable, method, shortfallMethod])
   // Set while a "Review and Pay" agreement session is pending acceptance —
   // the membership isn't assigned and nothing is charged until this resolves.
   const [agreementGate, setAgreementGate] = useState(null)
@@ -176,8 +183,17 @@ export default function AssignMembershipForm({ customerID, locationID, onSuccess
   }
   function addFlexFuturePayment() {
     setFlexFuturePayments((prev) => {
-      const rows = [...prev, { _key: String(Date.now() + Math.random()), dueDate: '', amount: '' }]
-      return splitFlexEvenly(rows, price - flexInitialAmountN)
+      const remaining = price - flexInitialAmountN
+      const scheduled = prev.reduce((sum, r) => sum + (Number(r.amount) || 0), 0)
+      const leftover = Math.max(0, Number((remaining - scheduled).toFixed(2)))
+      return [
+        ...prev,
+        {
+          _key: String(Date.now() + Math.random()),
+          dueDate: '',
+          amount: leftover > 0 ? leftover.toFixed(2) : '',
+        },
+      ]
     })
   }
   function updateFlexFuturePayment(key, field, value) {
@@ -191,10 +207,7 @@ export default function AssignMembershipForm({ customerID, locationID, onSuccess
     })
   }
   function removeFlexFuturePayment(key) {
-    setFlexFuturePayments((prev) => {
-      const rows = prev.filter((r) => r._key !== key)
-      return splitFlexEvenly(rows, price - flexInitialAmountN)
-    })
+    setFlexFuturePayments((prev) => prev.filter((r) => r._key !== key))
   }
 
   async function handleSubmit() {
