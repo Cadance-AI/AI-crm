@@ -98,6 +98,8 @@ import { formatReasonLabel } from "@/lib/dynamic-list-normalize";
 import { extractLeadReasonsList } from "@/lib/workflow-normalize";
 import { buildPackageSessionOrder, resolveEventPayment, membershipCoverageFor, buildPaymentContext, isPayableLesson } from "@/lib/event-payment";
 import { useUnpaidLessons } from "@/lib/hooks/useUnpaidLessons";
+import { refundRowLabel } from "@/lib/refund-destinations";
+import IssueRefundDialog from "@/components/payments/IssueRefundDialog";
 // ─── helpers ────────────────────────────────────────────────────────────────
 
 // Short name for an enrollment. A real package uses its template name; a
@@ -190,218 +192,6 @@ function FormField({ label, required, children }) {
   );
 }
 
-// ─── IssueRefundDialog ───────────────────────────────────────────────────────
-
-const refIdOf = (ref) => ref?._id ?? ref ?? null;
-
-// Where the refunded money goes. Wallet keeps it with the studio as store credit, so
-// nothing goes back to the card; Cash or Card returns card-taken money to that card.
-const REFUND_DESTINATIONS = [
-  { value: "wallet", label: "Wallet (store credit)", hint: "Added to the customer's wallet to spend on a future purchase. Nothing goes back to their card." },
-  { value: "cash", label: "Cash", hint: "Cash handed back. A Stripe or Clover payment still goes back to the card." },
-  { value: "card", label: "Card", hint: "Goes back to the card the customer paid with." },
-];
-
-function IssueRefundDialog({ open, onClose, payment, customerID, onSuccess }) {
-  const [amount, setAmount] = useState("");
-  const [destination, setDestination] = useState("");
-  const [notes, setNotes] = useState("");
-  const [saving, setSaving] = useState(false);
-  const toast = useToast();
-  const maxRefundable = Math.max(
-    0,
-    Number(
-      payment?.refundableRemaining ??
-        payment?.amount ??
-        0,
-    ),
-  );
-  const enteredAmount = parseFloat(amount);
-  const overRemaining =
-    amount !== "" && !isNaN(enteredAmount) && enteredAmount > maxRefundable;
-
-  useEffect(() => {
-    if (!open || !payment) return;
-    setAmount(maxRefundable > 0 ? maxRefundable.toFixed(2) : "");
-    setDestination("");
-    setNotes("");
-  }, [open, payment, maxRefundable]);
-
-  function reset() {
-    setAmount("");
-    setDestination("");
-    setNotes("");
-  }
-
-  async function handleSubmit(e) {
-    e.preventDefault();
-    const num = parseFloat(amount);
-    if (isNaN(num) || num <= 0 || num > maxRefundable || !destination) return;
-    setSaving(true);
-    // Bind the refund to this Payment History row so a new payment cannot reopen
-    // Refund on an already fully refunded earlier charge (per-payment remaining).
-    const res = await api.post("/api/payment/refund", {
-      customerID,
-      paymentID: payment._id,
-      enrollmentID: refIdOf(payment.enrollmentID) || undefined,
-      method: destination,
-      amount: num,
-      notes: notes.trim() || undefined,
-    });
-    if (res.success) {
-      toast.success("Refund issued.");
-      reset();
-      onSuccess();
-      onClose();
-    } else {
-      toast.error(res.error || "Failed to issue refund.");
-    }
-    setSaving(false);
-  }
-
-  return (
-    <Dialog
-      open={open}
-      onOpenChange={(v) => {
-        if (!v) {
-          reset();
-          onClose();
-        }
-      }}
-    >
-      <DialogContent className="max-w-md">
-        <DialogHeader>
-          <DialogTitle>Issue Refund</DialogTitle>
-        </DialogHeader>
-        {payment && (
-          <div className="grid grid-cols-2 gap-2">
-            <div className="rounded-xl border border-border bg-muted/30 px-3 py-2.5">
-              <p className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-                Original payment
-              </p>
-              <p className="mt-0.5 text-[16px] font-semibold text-foreground">
-                ${Number(payment.amount).toFixed(2)}
-              </p>
-              <p className="text-[11px] capitalize text-muted-foreground">
-                via {payment.method}
-              </p>
-            </div>
-            <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2.5">
-              <p className="text-[10px] font-medium uppercase tracking-wide text-rose-600">
-                Left to refund
-              </p>
-              <p className="mt-0.5 text-[16px] font-semibold text-rose-700">
-                ${maxRefundable.toFixed(2)}
-              </p>
-              <p className="text-[11px] text-rose-600/80">
-                {maxRefundable < Number(payment.amount)
-                  ? "Partial remaining"
-                  : "Full amount available"}
-              </p>
-            </div>
-          </div>
-        )}
-        <form onSubmit={handleSubmit} className="space-y-4 mt-3">
-          <FormField label="Refund amount" required>
-            <div className="relative">
-              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[13px] font-medium text-rose-600">
-                $
-              </span>
-              <input
-                type="number"
-                min="0.01"
-                step="any"
-                max={maxRefundable}
-                value={amount}
-                onChange={(e) => setAmount(e.target.value)}
-                placeholder="0.00"
-                aria-invalid={overRemaining}
-                className={`h-10 w-full rounded-lg border pl-7 pr-3 text-[14px] font-medium outline-none focus:ring-2 ${
-                  overRemaining
-                    ? "border-rose-500 bg-rose-50 focus:border-rose-500 focus:ring-rose-100"
-                    : "border-rose-200 bg-rose-50/40 focus:border-rose-400 focus:ring-rose-100"
-                }`}
-              />
-            </div>
-            {overRemaining && (
-              <p className="mt-1.5 flex items-start gap-1.5 text-[12px] text-rose-700">
-                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                <span>
-                  Only ${maxRefundable.toFixed(2)} is left to refund. Enter that amount or less.
-                </span>
-              </p>
-            )}
-          </FormField>
-          <fieldset className="space-y-2">
-            <legend className="mb-1.5 text-[12px] font-medium text-muted-foreground">
-              Refund to<span className="text-destructive ml-0.5">*</span>
-            </legend>
-            {REFUND_DESTINATIONS.map((d) => (
-              <label
-                key={d.value}
-                className={`flex items-start gap-2.5 rounded-xl border p-3 cursor-pointer transition-colors ${
-                  destination === d.value
-                    ? "border-rose-300 bg-rose-50 ring-1 ring-rose-200"
-                    : "border-border hover:bg-muted/40"
-                }`}
-              >
-                <input
-                  type="radio"
-                  name="refund-destination"
-                  value={d.value}
-                  checked={destination === d.value}
-                  onChange={() => setDestination(d.value)}
-                  className="mt-0.5 accent-brand"
-                />
-                <span>
-                  <span className="block text-[13px] font-medium text-foreground">{d.label}</span>
-                  <span className="block text-[11px] text-muted-foreground">{d.hint}</span>
-                </span>
-              </label>
-            ))}
-          </fieldset>
-          <FormField label="Reason (optional)">
-            <input
-              type="text"
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              placeholder="e.g. Class cancelled"
-              className="h-9 w-full rounded-lg border border-border bg-background px-3 text-[13px] outline-none focus:border-primary"
-            />
-          </FormField>
-          <div className="flex justify-end gap-2 pt-1">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                reset();
-                onClose();
-              }}
-            >
-              Cancel
-            </Button>
-            <Button
-              type="submit"
-              size="sm"
-              disabled={
-                saving ||
-                !destination ||
-                maxRefundable <= 0 ||
-                !amount ||
-                parseFloat(amount) <= 0 ||
-                parseFloat(amount) > maxRefundable
-              }
-              className="bg-rose-600 hover:bg-rose-700 text-white"
-            >
-              {saving ? "Refunding…" : "Issue Refund"}
-            </Button>
-          </div>
-        </form>
-      </DialogContent>
-    </Dialog>
-  );
-}
 
 // ─── Tags ────────────────────────────────────────────────────────────────────
 
@@ -2988,6 +2778,7 @@ function PackagesTab({ customerID, locationID }) {
         itemName={cancelTarget?.packageName}
         maxRefundable={cancelTarget?.maxRefundable ?? 0}
         quoteUrl={cancelTarget ? `/api/customer-package/${cancelTarget._id}/cancel-quote` : null}
+        planScope={cancelTarget ? { scope: "enrollment", id: cancelTarget._id } : null}
         submitting={cancelling}
         onConfirm={handleCancel}
       />
@@ -4537,6 +4328,7 @@ function EnrollmentsTab({
         itemName={cancelTarget?.packageName}
         maxRefundable={cancelTarget?.maxRefundable ?? 0}
         quoteUrl={cancelTarget ? `/api/customer-package/${cancelTarget.enrollmentId}/cancel-quote` : null}
+        planScope={cancelTarget ? { scope: "enrollment", id: cancelTarget.enrollmentId } : null}
         submitting={cancelling}
         onConfirm={handleEnrCancel}
       />
@@ -5839,6 +5631,7 @@ function PurchasesTab({ customerID, customerName, locationID, initialPurchaseID 
         title="Cancel Purchase"
         itemName={cancelTarget?.name}
         maxRefundable={Math.max(0, Number(cancelTarget?.amountPaid) || 0)}
+        planScope={cancelTarget ? { scope: "purchase", id: cancelTarget._id } : null}
         submitting={cancelling}
         onConfirm={handleCancelPurchase}
       />
@@ -5955,7 +5748,13 @@ function PaymentsTab({ customerID }) {
                         {Number(p.amount).toFixed(2)}
                       </td>
                       <td className="px-4 py-3 capitalize text-muted-foreground">
-                        {p.method}
+                        {p.type === "refund" ? (
+                          <span className={refundRowLabel(p)?.warning ? "font-medium text-amber-700" : undefined}>
+                            {refundRowLabel(p)?.label}
+                          </span>
+                        ) : (
+                          p.method
+                        )}
                       </td>
                       <td className="px-4 py-3 text-muted-foreground">
                         {p.enrollmentID?.package?.packageName ?? "—"}
@@ -6766,6 +6565,7 @@ function IntroTab({ customer, onUpdated }) {
             title="Cancel Intro"
             itemName={purchase?.description || "this intro"}
             maxRefundable={Math.max(0, Number(data?.refundable) || 0)}
+            planScope={purchase?._id ? { scope: "intro", id: purchase._id } : null}
             submitting={cancellingIntro}
             onConfirm={handleCancelIntro}
           />
