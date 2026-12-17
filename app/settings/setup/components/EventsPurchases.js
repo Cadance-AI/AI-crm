@@ -640,14 +640,14 @@ export function CreateEventPurchaseDialog({ open, onClose, onCreated, initialCus
   // Billing
   const [billingType, setBillingType] = useState('one_time') // one_time | payment_plan | flexible
   const [collectNow, setCollectNow] = useState(true)
-  const [payMethod, setPayMethod] = useState('cash') // cash | card | ach | terminal | cheque | other | saved_card | link
+  const [payMethod, setPayMethod] = useState('terminal') // cash | card | ach | terminal | cheque | other | saved_card | link
   const [linkChannel, setLinkChannel] = useState('email')
   const isLink = payMethod === SHARE_LINK_METHOD.value
   const [savedCardID, setSavedCardID] = useState('')
   const [deviceID, setDeviceID] = useState('')
   const [checkNumber, setCheckNumber] = useState('')
   const [collectDate, setCollectDate] = useState(todayISO())
-  const [shortfallMethod, setShortfallMethod] = useState('cash')
+  const [shortfallMethod, setShortfallMethod] = useState('terminal')
   const [walletAmount, setWalletAmount] = useState('')
   const [walletBalance, setWalletBalance] = useState(null)
   // tip
@@ -669,8 +669,8 @@ export function CreateEventPurchaseDialog({ open, onClose, onCreated, initialCus
     setCustomer(initialCustomerID ? { _id: initialCustomerID, name: initialCustomerName || '' } : null)
     setCustomerQuery(''); setEventTypeID(''); setTemplateID('')
     setName(''); setItems([]); setSaveAsTemplate(false); setPurchaseDate(todayISO()); setNotes('')
-    setBillingType('one_time'); setCollectNow(true); setPayMethod('cash'); setLinkChannel('email'); setSavedCardID(''); setDeviceID(''); setCheckNumber(''); setCollectDate(todayISO())
-    setShortfallMethod('cash'); setWalletAmount(''); setWalletBalance(null)
+    setBillingType('one_time'); setCollectNow(true); setPayMethod('terminal'); setLinkChannel('email'); setSavedCardID(''); setDeviceID(''); setCheckNumber(''); setCollectDate(todayISO())
+    setShortfallMethod('terminal'); setWalletAmount(''); setWalletBalance(null)
     setTipEnabled(false); setTipTeacherID(''); setTipAmount('')
     setPlanCount('3'); setPlanFreq('monthly'); setPlanStart(todayISO())
     setFlexInitialAmount('0'); setFlexInitialDate(todayISO()); setFlexFuturePayments([{ _key: 'fp-0', dueDate: '', amount: '' }])
@@ -768,8 +768,17 @@ export function CreateEventPurchaseDialog({ open, onClose, onCreated, initialCus
   }
   function addFlexFuturePayment() {
     setFlexFuturePayments((prev) => {
-      const rows = [...prev, { _key: String(Date.now() + Math.random()), dueDate: '', amount: '' }]
-      return splitFlexEvenly(rows, payable - flexInitialAmountN)
+      const remaining = payable - flexInitialAmountN
+      const scheduled = prev.reduce((sum, r) => sum + (Number(r.amount) || 0), 0)
+      const leftover = Math.max(0, Number((remaining - scheduled).toFixed(2)))
+      return [
+        ...prev,
+        {
+          _key: String(Date.now() + Math.random()),
+          dueDate: '',
+          amount: leftover > 0 ? leftover.toFixed(2) : '',
+        },
+      ]
     })
   }
   function updateFlexFuturePayment(key, field, value) {
@@ -783,10 +792,7 @@ export function CreateEventPurchaseDialog({ open, onClose, onCreated, initialCus
     })
   }
   function removeFlexFuturePayment(key) {
-    setFlexFuturePayments((prev) => {
-      const rows = prev.filter((r) => r._key !== key)
-      return splitFlexEvenly(rows, payable - flexInitialAmountN)
-    })
+    setFlexFuturePayments((prev) => prev.filter((r) => r._key !== key))
   }
 
   async function submit() {

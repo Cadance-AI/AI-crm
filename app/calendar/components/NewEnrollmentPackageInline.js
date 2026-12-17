@@ -64,7 +64,7 @@ const BLANK_FORM = {
   services: [],
   billingType: "one_time",
   billing: {
-    method: "cash",
+    method: "terminal",
     numberOfInstallments: 3,
     frequency: "monthly",
     startDate: "",
@@ -80,7 +80,7 @@ const BLANK_FORM = {
     // Wallet is a payment method: walletAmount is what it pays ("" = all it can), and
     // shortfallMethod collects whatever it does not cover.
     walletAmount: "",
-    shortfallMethod: "cash",
+    shortfallMethod: "terminal",
   },
   tip: {
     enabled: false,
@@ -368,9 +368,9 @@ export default function NewEnrollmentPackageInline({
     }));
   }
 
-  // Adding/removing a row (or changing the initial payment) changes how many
-  // ways the remaining balance splits, so re-spread it evenly across all rows
-  // rather than leaving a stray $0 box or a stale amount.
+  // Editing one amount still re-spreads the leftover across the *other* rows.
+  // Adding a row must not wipe amounts staff already typed — only the new row
+  // takes what is left to schedule (Issue: Flexible $600 → add → became $700/$700).
   function splitEvenly(rows, remaining) {
     const base = rows.length ? Math.floor((remaining / rows.length) * 100) / 100 : 0;
     return rows.map((c, i) => ({
@@ -381,12 +381,24 @@ export default function NewEnrollmentPackageInline({
 
   function addFuturePayment() {
     setForm((prev) => {
-      const rows = [
-        ...prev.billing.futurePayments,
-        { _key: String(Date.now() + Math.random()), dueDate: "", amount: "" },
-      ];
+      const rows = prev.billing.futurePayments;
       const remaining = total - Number(prev.billing.initialAmount || 0);
-      return { ...prev, billing: { ...prev.billing, futurePayments: splitEvenly(rows, remaining) } };
+      const scheduled = rows.reduce((sum, c) => sum + (Number(c.amount) || 0), 0);
+      const leftover = Math.max(0, Number((remaining - scheduled).toFixed(2)));
+      return {
+        ...prev,
+        billing: {
+          ...prev.billing,
+          futurePayments: [
+            ...rows,
+            {
+              _key: String(Date.now() + Math.random()),
+              dueDate: "",
+              amount: leftover > 0 ? leftover.toFixed(2) : "",
+            },
+          ],
+        },
+      };
     });
   }
 
@@ -417,11 +429,13 @@ export default function NewEnrollmentPackageInline({
   }
 
   function removeFuturePayment(key) {
-    setForm((prev) => {
-      const rows = prev.billing.futurePayments.filter((c) => c._key !== key);
-      const remaining = total - Number(prev.billing.initialAmount || 0);
-      return { ...prev, billing: { ...prev.billing, futurePayments: splitEvenly(rows, remaining) } };
-    });
+    setForm((prev) => ({
+      ...prev,
+      billing: {
+        ...prev.billing,
+        futurePayments: prev.billing.futurePayments.filter((c) => c._key !== key),
+      },
+    }));
   }
 
   const total = form.services.reduce(

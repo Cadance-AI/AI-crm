@@ -1361,10 +1361,9 @@ function PaymentSchedule({
                   const isOverdue = isNextDue && new Date(inst.dueDate) < new Date();
                   const isLast = idx === plan.installments.length - 1;
                   // Flexible schedules let staff pay less than the scheduled
-                  // amount (the shortfall gets rescheduled elsewhere, see
-                  // PayInstallmentDialog) — that's an underpayment, never a
-                  // discount, so only payment_plan's genuine last-installment
-                  // rounding discount gets the badge.
+                  // amount; the remainder stays on the same installment. That is
+                  // an underpayment, never a discount — only payment_plan's
+                  // genuine last-installment rounding discount gets the badge.
                   const hasDiscount =
                     isLast && plan.installmentAmount > inst.amount && billingType !== "flexible";
                   return (

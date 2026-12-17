@@ -2,11 +2,11 @@
 
 // Shared "pay a payment-plan installment" dialog — used by the main customer
 // profile and the calendar mini student panel so both surfaces record plan
-// payments identically (amount lock, wallet shortfall, terminal, shortfall
-// reschedule). Extracted from app/settings/users-roles/customers/[id]/page.js
-// so the two call sites can't drift apart again.
+// payments identically (amount lock, wallet shortfall, terminal). Extracted from
+// app/settings/users-roles/customers/[id]/page.js so the two call sites can't
+// drift apart again.
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect } from "react";
 import { CalendarDays, Lock } from "lucide-react";
 import {
   Dialog,
@@ -87,10 +87,6 @@ export default function PayInstallmentDialog({
 
   const amountEditable = billingType === "flexible";
   const installment = plan?.installments?.[installmentIndex];
-  // Guards the shortfall reschedule below from running twice if the actual
-  // payment call fails (e.g. a declined card) and staff retries without
-  // closing the dialog — the schedule split already went through once.
-  const rescheduledRef = useRef(false);
 
   // When the wallet cannot cover the installment, the shortfall method is what actually
   // reaches Clover — so it, not the wallet, decides whether a checkout tab is needed.
@@ -126,7 +122,6 @@ export default function PayInstallmentDialog({
 
   useEffect(() => {
     if (installment) setAmount(Number(installment.amount).toFixed(2));
-    rescheduledRef.current = false;
     setDeviceID("");
     setSavedCardID("");
   }, [installment]);
@@ -140,77 +135,28 @@ export default function PayInstallmentDialog({
     return num;
   }
 
-  // A flexible schedule promises the full balance gets collected. If this installment is
-  // paid (or linked) for less than its scheduled amount, the shortfall moves onto the
-  // other pending installments, or into a new one. Returns false if that failed.
-  async function rescheduleShortfall(num) {
-    const shortfall = Number((installment.amount - num).toFixed(2));
-    if (billingType !== "flexible" || shortfall <= 0.01 || rescheduledRef.current) return true;
-    const otherPending = plan.installments
-      .map((i, idx) => ({ ...i, idx }))
-      .filter((i) => i.idx !== installmentIndex && i.status === "pending");
-    let ok;
-    if (otherPending.length > 0) {
-      const base = Math.floor((shortfall / otherPending.length) * 100) / 100;
-      const results = await Promise.all(
-        otherPending.map((i, i2) => {
-          const bump =
-            i2 === otherPending.length - 1
-              ? Number((shortfall - base * (otherPending.length - 1)).toFixed(2))
-              : base;
-          return api.patch(`/api/payment-plan/${plan._id}/installment/${i.idx}/due-date`, {
-            dueDate: new Date(i.dueDate).toISOString().slice(0, 10),
-            amount: Number((Number(i.amount) + bump).toFixed(2)),
-          });
-        }),
-      );
-      ok = results.every((r) => r.success);
-    } else {
-      const addRes = await api.post(`/api/payment-plan/${plan._id}/installment`, {
-        dueDate: new Date(installment.dueDate).toISOString().slice(0, 10),
-        amount: shortfall,
-      });
-      ok = addRes.success;
-    }
-    if (ok) rescheduledRef.current = true;
-    return ok;
-  }
-
-  // The link asks for this installment's amount, so a smaller amount first becomes the
-  // installment's amount (its shortfall moved to the rest of the schedule, as when paying).
+  // Partial pay on a flexible installment: the backend leaves the unpaid
+  // remainder on this same row. Do not redistribute onto later payments or
+  // invent a third installment (that inflated totalAmount and broke next due).
   async function sendInstallmentLink() {
     const num = validatedAmount();
     if (num === null || !canSendLink || linkOverInstallment) return;
     setSaving(true);
-    const shortfall = Number((installment.amount - num).toFixed(2));
-    if (shortfall > 0.01) {
-      const moved = await rescheduleShortfall(num);
-      const resized =
-        moved &&
-        (
-          await api.patch(`/api/payment-plan/${plan._id}/installment/${installmentIndex}/due-date`, {
-            dueDate: new Date(installment.dueDate).toISOString().slice(0, 10),
-            amount: num,
-          })
-        ).success;
-      if (!resized) {
-        setSaving(false);
-        toast.error("Couldn't reschedule the remaining balance — no link sent.");
-        return;
-      }
-    }
     const sent = await sendPaymentLink({
       customerID,
-      target: { kind: "installment", paymentPlanID: plan._id, installmentIndex },
+      target: {
+        kind: "installment",
+        paymentPlanID: plan._id,
+        installmentIndex,
+        // Partial link: ask for this amount; the remainder stays on the installment.
+        ...(num < Number(installment.amount) - 0.01 ? { amount: num } : {}),
+      },
       channel: linkChannel,
     });
     setSaving(false);
     if (sent) {
       onSuccess();
       onClose();
-    } else if (shortfall > 0.01) {
-      // The schedule was already split; refresh so it shows, and the link can be resent.
-      onSuccess();
     }
   }
 
@@ -224,22 +170,7 @@ export default function PayInstallmentDialog({
     const checkoutTab = payWithClover || payWithACH ? openCheckoutTab() : null;
     setSaving(true);
 
-    // A flexible schedule promises the full balance gets collected. If this
-    // installment is being paid for less than its scheduled amount, carve
-    // the shortfall into the schedule *before* marking it paid — a
-    // single-installment plan otherwise has nothing left pending the moment
-    // this one clears, and the backend then has no pending row left to
-    // report the balance against, so the remainder silently disappears
-    // instead of staying payable. Reordering this ahead of the actual
-    // pay-installment call also sidesteps ever asking the backend to add a
-    // new installment to a plan it already considers fully paid/completed.
     const shortfall = Number((installment.amount - num).toFixed(2));
-    if (!(await rescheduleShortfall(num))) {
-      closeCheckoutTab(checkoutTab);
-      setSaving(false);
-      toast.error("Couldn't reschedule the remaining balance — payment not recorded.");
-      return;
-    }
 
     const res = await api.post(
       `/api/payment-plan/${plan._id}/pay-installment`,
@@ -274,7 +205,7 @@ export default function PayInstallmentDialog({
         );
       } else if (shortfall > 0.01) {
         toast.success(
-          `Installment payment recorded — $${shortfall.toFixed(2)} shortfall scheduled as a new payment.`,
+          `Partial payment recorded — $${shortfall.toFixed(2)} still due on this installment.`,
         );
       } else {
         toast.success("Installment payment recorded.");
