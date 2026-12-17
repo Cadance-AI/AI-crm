@@ -115,3 +115,26 @@ describe('CancelRefundDialog refund breakdown', () => {
     expect(confirmButton()).toBeEnabled()
   })
 })
+
+describe('CancelRefundDialog cancelling without a refund', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    api.post.mockResolvedValue({ success: true, data: MIXED_PLAN })
+  })
+
+  it('warns that the money paid stays with the studio', async () => {
+    const user = userEvent.setup()
+    renderDialog({ planScope: null })
+    expect(screen.queryByText(/stays with the studio/)).toBeNull()
+    await user.click(screen.getByRole('radio', { name: /Cancel without refund/ }))
+    expect(screen.getByRole('alert')).toHaveTextContent('$420.00 the student paid stays with the studio')
+    await user.click(screen.getByRole('radio', { name: /Credit to wallet/ }))
+    expect(screen.queryByText(/stays with the studio/)).toBeNull()
+  })
+
+  it('says nothing when there was nothing to refund', () => {
+    renderDialog({ planScope: null, maxRefundable: 0 })
+    expect(screen.getByRole('radio', { name: /Cancel without refund/ })).toBeChecked()
+    expect(screen.queryByText(/stays with the studio/)).toBeNull()
+  })
+})

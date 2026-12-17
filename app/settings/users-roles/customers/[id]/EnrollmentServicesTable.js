@@ -71,6 +71,7 @@ export default function EnrollmentServicesTable({
   };
   const chargeableTotal = services.reduce((s, sv) => s + svcNetPrice(sv), 0);
   const collected = Number(cp.amountCollected ?? 0);
+  const isCancelled = cp.status === "cancelled";
   const contracted = Number(cp.totalPaid ?? cp.contractedValue ?? 0);
 
   const rows = services.map((svc, i) => {
@@ -138,14 +139,19 @@ export default function EnrollmentServicesTable({
     const signedDollars = coverage
       ? coverage.leftover - coverage.completed.gap - coverage.scheduled.gap
       : 0;
-    const creditLessons = isFree
+    const rawCreditLessons = isFree
       ? 0
       : price <= 0
         ? sessRemaining
         : fullyPaid
           ? sessRemaining
           : signedDollars / price;
-    const creditDollars = isFree ? 0 : fullyPaid ? sessRemaining * price : signedDollars;
+    const rawCreditDollars = isFree ? 0 : fullyPaid ? sessRemaining * price : signedDollars;
+    // A cancelled program can't be used any more: whatever it had left was refunded,
+    // credited to the wallet or forfeited at cancellation, so it has nothing "available".
+    // What is still owed for lessons taken (a negative balance) is kept.
+    const creditLessons = isCancelled ? Math.min(0, rawCreditLessons) : rawCreditLessons;
+    const creditDollars = isCancelled ? Math.min(0, rawCreditDollars) : rawCreditDollars;
 
     return {
       svc, i, isFree, sessTotal, sessUsed, sessSched, sessRemaining, price,
@@ -246,7 +252,7 @@ export default function EnrollmentServicesTable({
 
               {isExpanded && (
                 <div className="border-t border-border/50 bg-muted/10 px-4 py-4 pl-10">
-                  <LessonHistory row={r} />
+                  <LessonHistory row={r} imported={Boolean(enr.importBatchID)} />
                 </div>
               )}
             </div>
@@ -280,7 +286,42 @@ export default function EnrollmentServicesTable({
   );
 }
 
-function LessonHistory({ row }) {
+/**
+ * Lessons counted as used that have no dated lesson behind them. On an imported
+ * enrollment that is the migration's "Sessions Taken", settled in the old system. On
+ * anything else it is a counter out of step with the calendar (e.g. a cancellation
+ * that released booked lessons without handing their sessions back), so it must not
+ * pass for an imported, paid lesson.
+ */
+export function UntrackedLessonsRow({ count, imported, bordered }) {
+  const cols = "grid-cols-[1.3fr_1fr_1fr_1fr]";
+  const plural = count === 1 ? "" : "s";
+  return (
+    <div className={`grid ${cols} gap-2 items-center px-3 py-2 ${bordered ? "border-t border-border/50" : ""}`}>
+      {imported ? (
+        <>
+          <span className="text-[12px] text-foreground">
+            {count} imported session{plural} (no lesson date on record)
+          </span>
+          <span className="text-[12px] text-foreground">Completed</span>
+          <span><Badge tone="paid">Paid</Badge></span>
+          <span className="text-[12px] text-foreground">{money(0)}</span>
+        </>
+      ) : (
+        <>
+          <span className="text-[12px] text-foreground">
+            {count} lesson{plural} counted with no lesson on the calendar
+          </span>
+          <span className="text-[12px] text-muted-foreground">Not on calendar</span>
+          <span><Badge tone="partial">Needs review</Badge></span>
+          <span className="text-[12px] text-muted-foreground">—</span>
+        </>
+      )}
+    </div>
+  );
+}
+
+function LessonHistory({ row, imported }) {
   const { svc, events, coverage, untracked, isFree } = row;
   if (events.length === 0 && untracked === 0) {
     return <p className="text-[12px] text-muted-foreground px-1 py-2">No lessons scheduled yet for this service.</p>;
@@ -323,14 +364,7 @@ function LessonHistory({ row }) {
           );
         })}
         {untracked > 0 && (
-          <div className={`grid ${cols} gap-2 items-center px-3 py-2 ${events.length > 0 ? "border-t border-border/50" : ""}`}>
-            <span className="text-[12px] text-foreground">
-              {untracked} imported session{untracked === 1 ? "" : "s"} (no lesson date on record)
-            </span>
-            <span className="text-[12px] text-foreground">Completed</span>
-            <span><Badge tone="paid">Paid</Badge></span>
-            <span className="text-[12px] text-foreground">{money(0)}</span>
-          </div>
+          <UntrackedLessonsRow count={untracked} imported={imported} bordered={events.length > 0} />
         )}
       </div>
     </div>
