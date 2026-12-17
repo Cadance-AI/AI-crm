@@ -2420,7 +2420,8 @@ function PackagesTab({ customerID, locationID }) {
       { refundOption, refundAmount },
     );
     if (res.success) {
-      toast.success("Package cancelled.");
+      // The server says where the package's booked lessons went (moved / unallocated).
+      toast.success(res.message || "Package cancelled.");
       setCancelTarget(null);
       load();
     } else toast.error(res.error || "Failed to cancel.");
@@ -3793,7 +3794,8 @@ function EnrollmentsTab({
       { refundOption, refundAmount },
     );
     if (res.success) {
-      toast.success("Package cancelled.");
+      // The server says where the package's booked lessons went (moved / unallocated).
+      toast.success(res.message || "Package cancelled.");
       setCancelTarget(null);
       load();
     } else toast.error(res.error || "Failed.");
@@ -3962,11 +3964,18 @@ function EnrollmentsTab({
                         {enr.teacherID.name}
                       </span>
                     )}
-                    <span
-                      className={`inline-flex items-center rounded-full px-2.5 py-1 text-[11px] font-semibold ${statusColor(enr.status)}`}
-                    >
-                      {enr.status}
-                    </span>
+                    {/* Cancelling the package leaves the enrollment record itself "active";
+                        showing that next to the "cancelled" tag read as two answers. */}
+                    {(() => {
+                      const shown = cp?.status === "cancelled" ? "cancelled" : enr.status;
+                      return (
+                        <span
+                          className={`inline-flex items-center rounded-full px-2.5 py-1 text-[11px] font-semibold ${statusColor(shown)}`}
+                        >
+                          {shown}
+                        </span>
+                      );
+                    })()}
                     <span className="text-[12px] text-muted-foreground">
                       {formatDate(enr.createdAt)}
                     </span>
