@@ -552,6 +552,7 @@ export default function CustomerMembershipsTab({ customerID, locationID }) {
         title="Cancel Membership"
         itemName={cancelTarget?.membershipName}
         maxRefundable={cancelTarget?.maxRefundable ?? 0}
+        planScope={cancelTarget ? { scope: 'membership', id: cancelTarget._id } : null}
         submitting={cancelling}
         onConfirm={handleCancel}
       />

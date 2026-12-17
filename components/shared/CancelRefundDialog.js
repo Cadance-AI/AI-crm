@@ -16,7 +16,7 @@ const OPTIONS = [
   {
     value: "refund",
     label: "Refund to original payment method",
-    hint: "Money goes back the way it was paid.",
+    hint: "Each payment goes back its own way: card charges to the card, wallet payments to the wallet, cash handed back by you.",
   },
   {
     value: "wallet_credit",
@@ -30,6 +30,45 @@ const OPTIONS = [
   },
 ];
 
+const LEG_LABEL = {
+  card: (leg) => `Back to the card${leg.processor ? ` (${leg.processor})` : ""}`,
+  wallet: () => "Back to the wallet",
+  cash_out: (leg) =>
+    `Hand back yourself${leg.paidWith && leg.paidWith !== "other" ? ` (paid ${leg.paidWith})` : ""}`,
+};
+
+const paidOn = (d) =>
+  d ? new Date(d).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" }) : null;
+
+/** Where a "refund to original method" will send the money, from the server's own plan. */
+function RefundPlan({ plan, loading, error }) {
+  if (loading) {
+    return <p className="mt-2 text-[12px] text-muted-foreground">Checking where the money goes…</p>;
+  }
+  if (error) {
+    return <p role="alert" className="mt-2 text-[12px] text-destructive">{error}</p>;
+  }
+  if (!plan) return null;
+  return (
+    <div role="status" aria-label="Refund breakdown" className="mt-2 rounded-lg border border-border bg-muted/30 p-3 text-[12px] space-y-1">
+      {plan.legs.map((leg, i) => (
+        <div key={`${leg.paymentID}-${i}`} className="flex justify-between gap-3">
+          <span className="text-muted-foreground">
+            {LEG_LABEL[leg.kind]?.(leg) ?? leg.kind}
+            {paidOn(leg.paidAt) ? ` · paid ${paidOn(leg.paidAt)}` : ""}
+          </span>
+          <span>{money(leg.amount)}</span>
+        </div>
+      ))}
+      {plan.totals?.cash_out > 0 && (
+        <p className="text-amber-600 border-t border-border pt-1">
+          {money(plan.totals.cash_out)} is not sent anywhere automatically. Hand it back to the customer yourself.
+        </p>
+      )}
+    </div>
+  );
+}
+
 export default function CancelRefundDialog({
   open,
   onClose,
@@ -38,6 +77,9 @@ export default function CancelRefundDialog({
   maxRefundable: maxRefundableProp = 0,
   // Programs: the server works out the fair refund (lessons already used are kept).
   quoteUrl = null,
+  // { scope: "enrollment" | "membership" | "purchase" | "intro", id }: lets the dialog show
+  // exactly which payments a "refund to original method" goes back to before confirming.
+  planScope = null,
   submitting,
   onConfirm,
 }) {
@@ -75,8 +117,38 @@ export default function CancelRefundDialog({
   const validAmount =
     !needsAmount || (!isNaN(num) && num > 0 && num <= maxRefundable);
 
+  const planScopeKey = planScope?.scope && planScope?.id ? `${planScope.scope}:${planScope.id}` : null;
+  const wantsPlan = open && choice === "refund" && Boolean(planScopeKey) && validAmount && num > 0;
+  const planKey = wantsPlan ? `${planScopeKey}:${num}` : null;
+  const [planState, setPlanState] = useState({ key: null, plan: null, error: null });
+  const planReady = planState.key === planKey;
+  const planLoading = Boolean(planKey) && !planReady;
+  const planError = planReady ? planState.error : null;
+
+  useEffect(() => {
+    if (!planKey) return;
+    let live = true;
+    const [scope, id] = planScopeKey.split(":");
+    const timer = setTimeout(() => {
+      api.post("/api/payment/refund-plan", { scope, id, amount: num }).then((res) => {
+        if (!live) return;
+        setPlanState(
+          res.success
+            ? { key: planKey, plan: res.data, error: null }
+            : { key: planKey, plan: null, error: res.error || "Could not work out where the refund goes" },
+        );
+      });
+    }, 300);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+    // planKey already encodes planScopeKey and num.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [planKey]);
+
   function handleSubmit() {
-    if (!validAmount) return;
+    if (!validAmount || planLoading || planError) return;
     onConfirm(choice, needsAmount ? num : 0);
   }
 
@@ -175,6 +247,10 @@ export default function CancelRefundDialog({
           </div>
         )}
 
+        {planKey && (
+          <RefundPlan plan={planReady ? planState.plan : null} loading={planLoading} error={planError} />
+        )}
+
         <div className="flex justify-end gap-2 mt-4">
           <Button variant="outline" size="sm" onClick={onClose}>
             Keep
@@ -182,7 +258,7 @@ export default function CancelRefundDialog({
           <Button
             variant="destructive"
             size="sm"
-            disabled={submitting || !validAmount || quoteLoading || Boolean(quoteError)}
+            disabled={submitting || !validAmount || quoteLoading || Boolean(quoteError) || planLoading || Boolean(planError)}
             onClick={handleSubmit}
           >
             {submitting ? "Cancelling…" : "Confirm Cancellation"}
