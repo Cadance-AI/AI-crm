@@ -220,6 +220,13 @@ export default function CancelRefundDialog({
           ))}
         </div>
 
+        {choice === "none" && maxRefundable > 0 && (
+          <p role="alert" className="mt-3 rounded-lg bg-destructive/10 px-3 py-2 text-[12px] text-destructive">
+            {money(maxRefundable)} the student paid stays with the studio. It is not refunded
+            or added to their wallet. Choose &ldquo;Credit to wallet&rdquo; to keep it on their account.
+          </p>
+        )}
+
         {needsAmount && (
           <div className="mt-3">
             <label className="block text-[12px] font-medium text-foreground mb-1.5">
