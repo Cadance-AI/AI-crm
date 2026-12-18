@@ -1706,27 +1706,54 @@ function InboxPageContent() {
         forwardParams.set('customerID', customerId)
       }
 
-      const aiCallUrl = leadID
+      // Prefer leadID, always also load by phone so calls stamped on a linked
+      // sibling id (or never stamped) still appear after conversion.
+      const aiByLeadUrl = leadID
         ? `/api/ai-calling?leadID=${encodeURIComponent(leadID)}&limit=100`
-        : phoneNumber
-          ? `/api/ai-calling?phoneNumber=${encodeURIComponent(phoneNumber)}&limit=100`
+        : null
+      const aiByPhoneUrl = phoneNumber
+        ? `/api/ai-calling?phoneNumber=${encodeURIComponent(phoneNumber)}&limit=100`
+        : null
+      const linkedCustomerId = linkedCustomerIdForConversation(conv)
+      const aiByLinkedUrl =
+        linkedCustomerId && leadID && String(linkedCustomerId) !== String(leadID)
+          ? `/api/ai-calling?leadID=${encodeURIComponent(linkedCustomerId)}&limit=100`
           : null
 
-      const [humanRes, aiRes, forwardRes] = await Promise.all([
-        api.get(`/api/human-call/history?${humanParams.toString()}`),
-        aiCallUrl
-          ? api.get(aiCallUrl)
-          : Promise.resolve({ success: false, data: [] }),
-        api.get(`/api/inbound-call/history?${forwardParams.toString()}`).catch(() => ({
-          success: false,
-          data: [],
-        })),
-      ])
+      const [humanRes, aiByLeadRes, aiByPhoneRes, aiByLinkedRes, forwardRes] =
+        await Promise.all([
+          api.get(`/api/human-call/history?${humanParams.toString()}`),
+          aiByLeadUrl
+            ? api.get(aiByLeadUrl)
+            : Promise.resolve({ success: false, data: [] }),
+          aiByPhoneUrl
+            ? api.get(aiByPhoneUrl)
+            : Promise.resolve({ success: false, data: [] }),
+          aiByLinkedUrl
+            ? api.get(aiByLinkedUrl)
+            : Promise.resolve({ success: false, data: [] }),
+          api.get(`/api/inbound-call/history?${forwardParams.toString()}`).catch(() => ({
+            success: false,
+            data: [],
+          })),
+        ])
 
       if (callHistoryRequestIdRef.current[conversationId] !== requestId) return
 
       const humanCalls = Array.isArray(humanRes.data) ? humanRes.data : []
-      const aiCalls = Array.isArray(aiRes.data) ? aiRes.data : []
+      const aiCalls = (() => {
+        const byId = new Map()
+        for (const row of [
+          ...(Array.isArray(aiByLeadRes.data) ? aiByLeadRes.data : []),
+          ...(Array.isArray(aiByLinkedRes.data) ? aiByLinkedRes.data : []),
+          ...(Array.isArray(aiByPhoneRes.data) ? aiByPhoneRes.data : []),
+        ]) {
+          const key = String(row?._id || row?.callId || '')
+          if (!key || byId.has(key)) continue
+          byId.set(key, row)
+        }
+        return [...byId.values()]
+      })()
       const forwardedCalls = Array.isArray(forwardRes.data) ? forwardRes.data : []
       // Only Inbox Others draw inbound AI calls on the left; lead/customer stay right.
       const treatInboundAsInbound =

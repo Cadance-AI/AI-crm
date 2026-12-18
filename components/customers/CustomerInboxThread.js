@@ -428,19 +428,56 @@ export default function CustomerInboxThread({
           forwardParams.set('customerID', String(customerId))
         }
 
-        const [humanRes, aiRes, forwardRes] = await Promise.all([
-          api.get(`/api/human-call/history?${humanParams.toString()}`),
+        // Calls may be stamped on the lead id while SMS lives on the customer id
+        // (or the reverse). Load by resolved id and by phone, then dedupe.
+        const aiByLeadUrl =
           leadId && isMongoId(leadId)
-            ? api.get(`/api/ai-calling?leadID=${encodeURIComponent(leadId)}&limit=100`)
-            : Promise.resolve({ success: false, data: [] }),
-          api.get(`/api/inbound-call/history?${forwardParams.toString()}`).catch(() => ({
-            success: false,
-            data: [],
-          })),
-        ])
+            ? `/api/ai-calling?leadID=${encodeURIComponent(leadId)}&limit=100`
+            : null
+        const aiByPhoneUrl = phoneNumber
+          ? `/api/ai-calling?phoneNumber=${encodeURIComponent(phoneNumber)}&limit=100`
+          : null
+        const canonicalLeadId =
+          customer.leadSourceID && isMongoId(customer.leadSourceID)
+            ? String(customer.leadSourceID)
+            : null
+        const aiByCanonicalUrl =
+          canonicalLeadId && canonicalLeadId !== String(leadId || '')
+            ? `/api/ai-calling?leadID=${encodeURIComponent(canonicalLeadId)}&limit=100`
+            : null
+
+        const [humanRes, aiByLeadRes, aiByPhoneRes, aiByCanonicalRes, forwardRes] =
+          await Promise.all([
+            api.get(`/api/human-call/history?${humanParams.toString()}`),
+            aiByLeadUrl
+              ? api.get(aiByLeadUrl)
+              : Promise.resolve({ success: false, data: [] }),
+            aiByPhoneUrl
+              ? api.get(aiByPhoneUrl)
+              : Promise.resolve({ success: false, data: [] }),
+            aiByCanonicalUrl
+              ? api.get(aiByCanonicalUrl)
+              : Promise.resolve({ success: false, data: [] }),
+            api.get(`/api/inbound-call/history?${forwardParams.toString()}`).catch(() => ({
+              success: false,
+              data: [],
+            })),
+          ])
 
         const humanCalls = Array.isArray(humanRes.data) ? humanRes.data : []
-        const aiCalls = Array.isArray(aiRes.data) ? aiRes.data : []
+        const aiCalls = (() => {
+          const byId = new Map()
+          for (const row of [
+            ...(Array.isArray(aiByLeadRes.data) ? aiByLeadRes.data : []),
+            ...(Array.isArray(aiByCanonicalRes.data) ? aiByCanonicalRes.data : []),
+            ...(Array.isArray(aiByPhoneRes.data) ? aiByPhoneRes.data : []),
+          ]) {
+            const key = String(row?._id || row?.callId || '')
+            if (!key || byId.has(key)) continue
+            byId.set(key, row)
+          }
+          return [...byId.values()]
+        })()
         const forwardedCalls = Array.isArray(forwardRes.data) ? forwardRes.data : []
         const callMsgs = [
           ...humanCalls.map(mapHumanCallToMessage),
@@ -474,7 +511,14 @@ export default function CustomerInboxThread({
         setCallLogsLoading(false)
       }
     },
-    [contact.phoneNumber, customer.phoneNumber, leadId, customerId, mergeChannel],
+    [
+      contact.phoneNumber,
+      customer.phoneNumber,
+      customer.leadSourceID,
+      leadId,
+      customerId,
+      mergeChannel,
+    ],
   )
 
   const scheduleCallLogRefresh = useCallback(() => {
