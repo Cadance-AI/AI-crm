@@ -31,8 +31,11 @@ import {
   mapSmsHistoryMessages,
   mapHumanCallToMessage,
   mapAiCallToMessage,
+  mapForwardedCallToMessage,
   mergeThreadByTimestamp,
 } from '@/lib/inboxThread'
+import AiCallRecordingPlayer from '@/components/ai-calling/AiCallRecordingPlayer'
+import { HumanRecordingPlayer } from '@/app/inbox/components/CallLogList'
 import { mapEmailHistoryRecord, buildSendOneEmailPayload } from '@/lib/emailSend'
 
 function getInitials(name) {
@@ -57,6 +60,24 @@ function formatWhen(value) {
   } catch {
     return '—'
   }
+}
+
+function CallRecordingControls({ message }) {
+  if (!message || message.channel !== 'Call') return null
+  if (message.callKind === 'ai' && message.callDetailId && message.recordingUrl) {
+    return (
+      <div className="mt-2" onClick={(e) => e.stopPropagation()}>
+        <AiCallRecordingPlayer callDetailId={message.callDetailId} channel="mono" />
+      </div>
+    )
+  }
+  if (message.callRecordId && message.hasRecording) {
+    const recordingPath = message.callKind === 'forwarded' ? 'inbound-call' : 'human-call'
+    return (
+      <HumanRecordingPlayer callRecordId={message.callRecordId} recordingPath={recordingPath} />
+    )
+  }
+  return null
 }
 
 function resolveLeadId(item) {
@@ -182,11 +203,15 @@ export default function CallbackContactDialog({
       const aiMessages = (Array.isArray(payload.aiCalls) ? payload.aiCalls : []).map(
         mapAiCallToMessage,
       )
+      const forwardedMessages = (Array.isArray(payload.forwardedCalls) ? payload.forwardedCalls : []).map(
+        mapForwardedCallToMessage,
+      )
 
       setMessages(
         mergeThreadByTimestamp(smsMessages, emailMessages, [
           ...humanMessages,
           ...aiMessages,
+          ...forwardedMessages,
         ]),
       )
     } catch (err) {
@@ -217,6 +242,12 @@ export default function CallbackContactDialog({
     if (!el) return
     el.scrollTop = el.scrollHeight
   }, [loadingTimeline, messages])
+
+  const latestCall = useMemo(() => {
+    const calls = messages.filter((m) => m.channel === 'Call')
+    if (!calls.length) return null
+    return [...calls].sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp))[0]
+  }, [messages])
 
   const lastContactLabel = useMemo(() => {
     const fromItem = item?.lastContactAt || item?.leadLastInboundAt
@@ -458,6 +489,17 @@ export default function CallbackContactDialog({
           {/* Timeline + compose */}
           <div className="flex min-h-0 flex-col border-b border-border md:border-b-0 md:border-r">
             <div ref={threadRef} className="min-h-0 flex-1 space-y-3 overflow-y-auto bg-muted/20 px-4 py-4">
+              {latestCall && (
+                <div className="rounded-xl border border-border bg-card p-3">
+                  <p className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+                    {latestCall.status === 'voicemail' ? 'Voicemail' : 'Call'} · {formatWhen(latestCall.timestamp)}
+                  </p>
+                  <p className="mt-1 text-sm leading-relaxed text-foreground whitespace-pre-wrap break-words">
+                    {latestCall.content || 'Recording from this caller'}
+                  </p>
+                  <CallRecordingControls message={latestCall} />
+                </div>
+              )}
               {loadingTimeline ? (
                 <div className="flex items-center justify-center py-16 text-sm text-muted-foreground gap-2">
                   <Loader2 className="h-4 w-4 animate-spin" />
@@ -495,6 +537,7 @@ export default function CallbackContactDialog({
                           </p>
                         )}
                         <p className="whitespace-pre-wrap break-words leading-relaxed">{m.content || (isEmail ? '' : '—')}</p>
+                        <CallRecordingControls message={m} />
                       </div>
                     </div>
                   )
