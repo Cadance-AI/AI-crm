@@ -1,6 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, waitFor, fireEvent, act } from '@testing-library/react'
+import { useState } from 'react'
 import ManualCardEntry from '../ManualCardEntry'
+import SavedCardField from '../SavedCardField'
+import { useManualCardMode } from '@/lib/manualCardMode'
 
 vi.mock('@/lib/api', () => ({ default: { get: vi.fn(), post: vi.fn() } }))
 vi.mock('@/lib/stripeJs', () => ({ getStripeInstance: vi.fn() }))
@@ -147,3 +150,51 @@ describe('ManualCardEntry', () => {
     expect(card.destroy).toHaveBeenCalled()
   })
 })
+
+// The whole "Manual card" path as a form sees it: the tile puts SavedCardField in manual
+// mode, staff type and save the card, and the form ends up holding its pm_ id as the card
+// to charge with method "saved_card".
+describe('Manual card inside a payment form', () => {
+  function Form({ onCard }) {
+    const [card, setCard] = useState('')
+    return (
+      <SavedCardField
+        method="saved_card"
+        locationID="loc-1"
+        customerID="cust-1"
+        cardToken={card}
+        onCardChange={(id) => { setCard(id); onCard(id) }}
+      />
+    )
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    act(() => useManualCardMode.setState({ manual: true }))
+    api.get.mockImplementation(async (url) => (url.includes('/card-entry/config') ? CONFIG : { success: true, data: [] }))
+  })
+
+  it('saves the typed card, selects it for the charge, and shows it back to staff', async () => {
+    const fake = fakeStripe()
+    getStripeInstance.mockResolvedValue(fake.stripe)
+    api.post.mockResolvedValue({ success: true, data: SAVED })
+    const onCard = vi.fn()
+    const before = useManualCardMode.getState().savedVersion
+    render(<Form onCard={onCard} />)
+
+    await waitFor(() => expect(fake.card.mount).toHaveBeenCalled())
+    fake.card.type({ complete: true })
+    fireEvent.click(screen.getByRole('button', { name: 'Save card' }))
+
+    expect(await screen.findByTestId('manual-card-saved')).toHaveTextContent(/VISA •••• 4242 — exp 12\/30/)
+    expect(onCard).toHaveBeenLastCalledWith('pm_new')
+    // Other card pickers on screen (e.g. autopay) are told to refresh.
+    expect(useManualCardMode.getState().savedVersion).toBe(before + 1)
+
+    // Staff can still change their mind and type another card.
+    fireEvent.click(screen.getByRole('button', { name: 'Use a different card' }))
+    expect(onCard).toHaveBeenLastCalledWith('')
+    expect(await screen.findByTestId('manual-card-entry')).toBeInTheDocument()
+  })
+})
+

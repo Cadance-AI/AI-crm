@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, waitFor, fireEvent } from '@testing-library/react'
 import SavedCardField from '../SavedCardField'
+import { useManualCardMode } from '@/lib/manualCardMode'
+import { act } from '@testing-library/react'
 
 vi.mock('@/lib/api', () => ({ default: { get: vi.fn(), post: vi.fn() } }))
 import api from '@/lib/api'
@@ -21,7 +23,10 @@ const props = {
 }
 
 describe('SavedCardField', () => {
-  beforeEach(() => vi.clearAllMocks())
+  beforeEach(() => {
+    vi.clearAllMocks()
+    act(() => useManualCardMode.setState({ manual: false }))
+  })
 
   it('renders nothing unless the saved-card method is chosen', () => {
     const { container } = render(<SavedCardField {...props} method="cash" />)
@@ -123,5 +128,45 @@ describe('SavedCardField', () => {
     render(<SavedCardField {...props} locationID={null} />)
     expect(screen.getByText(/No location on this customer/)).toBeInTheDocument()
     expect(api.get).not.toHaveBeenCalled()
+  })
+
+  describe('when staff picked the "Manual card" tile', () => {
+    const CONFIG = { success: true, data: { publishableKey: 'pk_test', stripeAccountId: 'acct_1' } }
+    const routes = (cards) => async (url) => (url.includes('/card-entry/config') ? CONFIG : { success: true, data: cards })
+    beforeEach(() => act(() => useManualCardMode.setState({ manual: true })))
+
+    it('shows the card entry form straight away, not the saved-card list', async () => {
+      api.get.mockImplementation(routes(CARDS))
+      render(<SavedCardField {...props} />)
+
+      expect(await screen.findByTestId('manual-card-entry')).toBeInTheDocument()
+      expect(screen.queryByRole('combobox')).not.toBeInTheDocument()
+    })
+
+    // Otherwise the form could quietly charge an older card while staff are still typing.
+    it('drops a saved card that was already picked', async () => {
+      const onCardChange = vi.fn()
+      api.get.mockImplementation(routes(CARDS))
+      render(<SavedCardField {...props} cardToken="pm_1" onCardChange={onCardChange} />)
+
+      await waitFor(() => expect(onCardChange).toHaveBeenCalledWith(''))
+    })
+
+    it('never auto-picks the only saved card', async () => {
+      const onCardChange = vi.fn()
+      api.get.mockImplementation(routes([CARDS[0]]))
+      render(<SavedCardField {...props} onCardChange={onCardChange} />)
+
+      await screen.findByTestId('manual-card-entry')
+      expect(onCardChange).not.toHaveBeenCalledWith('pm_1')
+    })
+
+    it('autopay card pickers (followPicker={false}) ignore it', async () => {
+      api.get.mockImplementation(routes(CARDS))
+      render(<SavedCardField {...props} followPicker={false} />)
+
+      expect(await screen.findByRole('combobox')).toBeInTheDocument()
+      expect(screen.queryByTestId('manual-card-entry')).not.toBeInTheDocument()
+    })
   })
 })

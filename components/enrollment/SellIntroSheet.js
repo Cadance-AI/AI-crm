@@ -27,7 +27,7 @@ const INTRO_PAYMENT_METHODS = [
   { value: 'cash', label: 'Cash' },
   { value: 'card', label: 'Card' },
   { value: 'terminal', label: 'Terminal' },
-  { value: 'saved_card', label: 'Saved / manual card' },
+  { value: 'saved_card', label: 'Saved card' },
   // Paid in full from the customer's wallet (e.g. credit left after a cancelled intro).
   { value: 'wallet', label: 'Wallet' },
   { value: 'ach', label: 'ACH' },
