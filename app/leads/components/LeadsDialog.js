@@ -152,6 +152,7 @@ const emptyLead = {
   isEscalated: false,
   agentFollowupEnabled: true,
   callbackDate: '',
+  createdAt: '',
   notes: '',
   members: [],
 }
@@ -177,6 +178,12 @@ function addressFromRecord(address) {
 }
 
 const toDateInputValue = (value) => (value ? String(value).slice(0, 10) : '')
+// Today's date for a date input's max, in the browser's zone (the server checks it
+// again against the studio's own timezone).
+const todayInputValue = () => {
+  const d = new Date()
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
 // Stable default — a fresh `[]` per render would retrigger the open effect forever.
 const NO_LEADS = []
 
@@ -365,6 +372,8 @@ export default function LeadsDialog({
           organisationID: user?.organisationID,
           agentFollowupEnabled: editingLead.agentFollowupEnabled !== false,
           callbackDate: editingLead.callbackDate || undefined,
+          // Blank = created now. Set only for leads brought over from an old system.
+          createdAt: editingLead.createdAt || undefined,
           dateOfBirth: editingLead.dateOfBirth || undefined,
           gender: editingLead.gender || undefined,
           address: cleanAddress(editingLead.address),
@@ -676,6 +685,33 @@ export default function LeadsDialog({
               <p className="text-xs text-muted-foreground mt-1">
                 Next date to follow up or call this lead back
               </p>
+            </div>
+            <div>
+              <label className="flex items-center gap-1.5 text-sm font-medium mb-1">
+                <CalendarClock className="h-3.5 w-3.5 text-muted-foreground" />
+                Created Date
+              </label>
+              {mode === 'create' ? (
+                <>
+                  <Input
+                    type="date"
+                    value={editingLead.createdAt || ''}
+                    max={todayInputValue()}
+                    onChange={(e) => setEditingLead({ ...editingLead, createdAt: e.target.value })}
+                    className="w-44"
+                  />
+                  <p className="text-xs text-muted-foreground mt-1">
+                    For leads from your old system. Leave blank to use today.
+                  </p>
+                </>
+              ) : (
+                // Read-only once the lead exists (same value as the list's Created column).
+                <Input
+                  value={editingLead.createdAt ? formatDateTime(editingLead.createdAt) : '—'}
+                  disabled
+                  readOnly
+                />
+              )}
             </div>
             <div className="md:col-span-2">
               <label className="flex items-center gap-1.5 text-sm font-medium mb-1">
