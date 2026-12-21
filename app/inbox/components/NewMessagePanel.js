@@ -179,7 +179,7 @@ export default function NewMessagePanel({ onCancel, onSend }) {
                   </p>
                   <p className="truncate text-xs text-muted-foreground">
                     {contact
-                      ? [contact.type, contact.phoneNumber, contact.email].filter(Boolean).join(' · ')
+                      ? [contact.memberLabel || contact.type, contact.phoneNumber, contact.email].filter(Boolean).join(' · ')
                       : 'Not in the CRM'}
                   </p>
                 </div>
@@ -239,10 +239,10 @@ export default function NewMessagePanel({ onCancel, onSend }) {
                             <span className="min-w-0 flex-1">
                               <span className="block truncate text-sm text-foreground">{opt.contact.name || 'Unnamed'}</span>
                               <span className="block truncate text-xs text-muted-foreground">
-                                {[opt.contact.phoneNumber, opt.contact.email].filter(Boolean).join(' · ') || 'No phone or email'}
+                                {[opt.contact.memberLabel, opt.contact.phoneNumber, opt.contact.email].filter(Boolean).join(' · ') || 'No phone or email'}
                               </span>
                             </span>
-                            <span className="shrink-0 text-[11px] text-muted-foreground">{opt.contact.type}</span>
+                            <span className="shrink-0 text-[11px] text-muted-foreground">{opt.contact.isHouseholdMember ? 'Member' : opt.contact.type}</span>
                           </>
                         ) : (
                           <>

@@ -1208,6 +1208,14 @@ function InboxPageContent() {
       subject: effectiveChannel === 'Email' ? (subject || '').trim() : undefined,
       timestamp: new Date().toISOString(),
       channel: effectiveChannel,
+      ...(effectiveChannel === 'Email'
+        ? {
+            to: recipient?.email || emailContact?.email || '',
+            recipientEmail: recipient?.email || emailContact?.email || '',
+          }
+        : {
+            to: recipient?.phoneNumber || leadData?.phoneNumber || fallbackContact.phoneNumber || '',
+          }),
     }
 
     // Replying means it's been read. Scheduled sends wait in the Scheduled tab, not the thread.
@@ -1360,7 +1368,7 @@ function InboxPageContent() {
           revertOptimisticMessage(convId, messageId)
           toast.error({
             title: 'SMS not sent',
-            message: result.error || 'Could not send SMS. Check the studio phone is connected.',
+            message: `${recipient?.name ? `${recipient.name} did not receive the message. ` : ''}${result.error || 'Could not send SMS. Check the studio phone is connected.'}`,
           })
           return false
         }
@@ -1398,7 +1406,7 @@ function InboxPageContent() {
           revertOptimisticMessage(convId, messageId)
           toast.error({
             title: 'Email not sent',
-            message: result.error || 'Could not send email.',
+            message: `${recipient?.name ? `${recipient.name} did not receive the message. ` : ''}${result.error || 'Could not send email.'}`,
           })
           return false
         }
@@ -1431,7 +1439,25 @@ function InboxPageContent() {
     const recipient = pickedRecipient
     let convId
     let contact
-    if (recipient.kind === 'contact') {
+    if (recipient.kind === 'contact' && recipient.contact?.isHouseholdMember) {
+      const c = recipient.contact
+      if (channel === 'Email' && c.email) {
+        convId = `email-${c.email.replace(/\W/g, '_')}`
+      } else {
+        convId = numberConversationId(c.phoneNumber)
+      }
+      const existing = conversations.find((conv) => conv.id === convId)
+      contact = {
+        id: null,
+        name: c.name || existing?.contact?.name || '',
+        type: existing?.contact?.type || c.type || 'Customer',
+        phoneNumber: c.phoneNumber || '',
+        email: c.email || '',
+        locationID: c.locationID || [],
+        memberOf: existing?.contact?.memberOf || c.memberOf || null,
+        convertedCustomerID: c.memberOf?.id || null,
+      }
+    } else if (recipient.kind === 'contact') {
       const c = recipient.contact
       convId = `lead-${c._id}`
       // The same person can be a lead and a customer (two ids); the list shows one row,
@@ -1497,7 +1523,7 @@ function InboxPageContent() {
     }
     // A typed number may belong to a household member: the server then files the text on their
     // account and gives them a chat of their own, so replace the temporary "Other" row with it.
-    if (recipient.kind === 'number') fetchInboxData()
+    if (recipient.kind === 'number' || recipient.contact?.isHouseholdMember) fetchInboxData()
     return true
   }
 

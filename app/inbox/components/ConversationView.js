@@ -17,7 +17,10 @@ import { htmlToPlainText, emailBodyToPlainText } from '@/lib/emailSend'
 import { cn } from '@/lib/utils'
 import { toStudioLocalDate, formatStudioDate } from '@/lib/studioLocalDate'
 import { getStudioTimezone } from '@/lib/studioTimezone'
-import { annotateMemberMessages, pickRecipient, recipientOptions } from '@/lib/household-recipients'
+import { annotateMemberMessages, messagesForRecipient, pickRecipient, recipientOptions } from '@/lib/household-recipients'
+import api from '@/lib/api'
+import { mapSmsHistoryMessages } from '@/lib/inboxThread'
+import { mapEmailHistoryRecord } from '@/lib/emailSend'
 
 // Messages are grouped under the studio's calendar day, not the viewer's.
 const studioDay = (v) => toStudioLocalDate(new Date(v), getStudioTimezone()).toDateString()
@@ -97,19 +100,100 @@ export default function ConversationView({
   // Household members (partner, family) saved on the account: staff can text / call / email them
   // from here, and their messages are labelled as theirs rather than the account holder's.
   const members = leadPreview?.members || conversation?.contact?.members || []
-  const holder = { name: contactName, phoneNumber: contactPhone, email: contactEmail, members }
+  const holder = {
+    name: contactName,
+    phoneNumber: contactPhone,
+    email: contactEmail,
+    members,
+    memberOf: conversation?.contact?.memberOf || null,
+  }
   const channelForRecipients = activeTab === 'E-mail' ? 'Email' : 'SMS'
   const recipients = recipientOptions(holder, channelForRecipients)
   const selectedRecipient = pickRecipient(recipients, recipientKey)
   const sendsToMember = Boolean(selectedRecipient?.isMember)
-  // Same payload as before, plus who it is for when that is a household member.
-  const sendToRecipient = (payload) =>
-    onSendMessage?.(sendsToMember ? { ...payload, recipient: selectedRecipient } : payload)
-  const messages = useMemo(
-    () => annotateMemberMessages(rawMessages, { phoneNumber: contactPhone, members }),
+  const sendsToBoth = Boolean(selectedRecipient?.isBoth)
+  const [memberMessages, setMemberMessages] = useState([])
+
+  const memberPhonesToLoad = useMemo(() => {
+    if (holder.memberOf || activeTab === 'Call') return []
+    if (selectedRecipient?.isMember && selectedRecipient.phoneNumber) return [selectedRecipient.phoneNumber]
+    if (selectedRecipient?.isBoth) {
+      return (selectedRecipient.recipients || [])
+        .filter((r) => r.isMember && r.phoneNumber)
+        .map((r) => r.phoneNumber)
+    }
+    return []
+  }, [holder.memberOf, activeTab, selectedRecipient])
+
+  useEffect(() => {
+    let cancelled = false
+    const emailMembers = activeTab === 'E-mail' && (
+      selectedRecipient?.isMember || selectedRecipient?.isBoth
+    )
+    if (!memberPhonesToLoad.length && !emailMembers) {
+      setMemberMessages((prev) => (prev.length ? [] : prev))
+      return undefined
+    }
+    ;(async () => {
+      const loaded = []
+      for (const phone of memberPhonesToLoad) {
+        const res = await api
+          .get(`/api/smsHistory/conversations/number/${encodeURIComponent(phone)}?page=1&limit=200`)
+          .catch(() => null)
+        const rows = Array.isArray(res?.data?.messages) ? res.data.messages : []
+        loaded.push(...mapSmsHistoryMessages(rows, selectedRecipient?.name || 'Member'))
+      }
+      if (activeTab === 'E-mail') {
+        const emails = (selectedRecipient?.isBoth ? selectedRecipient.recipients || [] : [selectedRecipient])
+          .filter((r) => r?.isMember && r.email)
+          .map((r) => String(r.email).trim().toLowerCase())
+        if (emails.length) {
+          const res = await api.get('/api/emailHistory?limit=200').catch(() => null)
+          const records = Array.isArray(res?.data) ? res.data : []
+          for (const rec of records) {
+            const to = String(rec.to || '').trim().toLowerCase()
+            const from = String(rec.from || '').trim().toLowerCase()
+            if (emails.includes(to) || emails.includes(from)) loaded.push(mapEmailHistoryRecord(rec))
+          }
+        }
+      }
+      if (!cancelled) setMemberMessages(loaded)
+    })()
+    return () => {
+      cancelled = true
+    }
+    // selectedRecipient is a new object on every render, so depend on its key.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [rawMessages, contactPhone, members],
-  )
+  }, [memberPhonesToLoad.join(','), activeTab, selectedRecipient?.key, selectedRecipient?.isBoth, selectedRecipient?.isMember])
+
+  // Same payload as before, plus who it is for when that is a household member.
+  // "Both" sends the message once to the account holder and once to the member.
+  const sendToRecipient = async (payload) => {
+    if (sendsToBoth) {
+      const targets = selectedRecipient.recipients || []
+      const failed = []
+      for (const target of targets) {
+        const ok = await onSendMessage?.({ ...payload, recipient: target })
+        if (ok === false) failed.push(target.name || target.label)
+      }
+      return failed.length === 0
+    }
+    return onSendMessage?.(sendsToMember ? { ...payload, recipient: selectedRecipient } : payload)
+  }
+  const messages = useMemo(() => {
+    const combined = [...(rawMessages || [])]
+    const seen = new Set(combined.map((m) => `${m.channel || ''}:${m.id}`))
+    for (const message of memberMessages) {
+      const key = `${message.channel || ''}:${message.id}`
+      if (seen.has(key)) continue
+      seen.add(key)
+      combined.push(message)
+    }
+    combined.sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp))
+    const visible = messagesForRecipient(combined, holder, selectedRecipient)
+    return annotateMemberMessages(visible, { phoneNumber: contactPhone, members })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rawMessages, memberMessages, contactPhone, members, selectedRecipient, holder.memberOf])
 
   useEffect(() => {
     setActiveTab(defaultChannelTab(conversation))
@@ -662,7 +746,10 @@ export default function ConversationView({
               {recipients.map((r) => (
                 <option key={r.key} value={r.key}>
                   {r.label}
-                  {r.isMember ? '' : ' (account holder)'} · {activeTab === 'E-mail' ? r.email : r.phoneNumber}
+                  {r.isMember || r.isBoth ? '' : ' (account holder)'}
+                  {r.isBoth
+                    ? ` · ${(r.recipients || []).map((person) => (activeTab === 'E-mail' ? person.email : person.phoneNumber)).filter(Boolean).join(', ')}`
+                    : ` · ${activeTab === 'E-mail' ? r.email : r.phoneNumber}`}
                 </option>
               ))}
             </select>

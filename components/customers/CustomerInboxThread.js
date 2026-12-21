@@ -721,6 +721,14 @@ export default function CustomerInboxThread({
         subject: effectiveChannel === 'Email' ? (subject || '').trim() : undefined,
         timestamp: new Date().toISOString(),
         channel: effectiveChannel,
+        ...(effectiveChannel === 'Email'
+          ? {
+              to: recipient?.email || emailContact?.email || '',
+              recipientEmail: recipient?.email || emailContact?.email || '',
+            }
+          : {
+              to: recipient?.phoneNumber || contact.phoneNumber || customer.phoneNumber || '',
+            }),
       },
     ])
 
@@ -755,7 +763,7 @@ export default function CustomerInboxThread({
           revertOptimisticMessage(messageId)
           toast.error({
             title: 'SMS not sent',
-            message: result.error || 'Could not send SMS. Check the studio phone is connected.',
+            message: `${recipient?.name ? `${recipient.name} did not receive the message. ` : ''}${result.error || 'Could not send SMS. Check the studio phone is connected.'}`,
           })
           return false
         }
@@ -798,7 +806,7 @@ export default function CustomerInboxThread({
         revertOptimisticMessage(messageId)
         toast.error({
           title: 'Email not sent',
-          message: result.error || 'Could not send email.',
+          message: `${recipient?.name ? `${recipient.name} did not receive the message. ` : ''}${result.error || 'Could not send email.'}`,
         })
         return false
       }
