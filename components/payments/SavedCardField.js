@@ -112,7 +112,7 @@ export default function SavedCardField({
       return (
         <div className="flex items-center justify-between gap-2 rounded-md border border-emerald-500/30 bg-emerald-500/5 px-2.5 py-2" data-testid="manual-card-saved">
           <p className="text-[11.5px] text-foreground">
-            ✓ {describeCard(enteredCard)} — saved, and will be charged when you submit.
+            ✓ {describeCard({ ...enteredCard, savedAt: null })} — saved, and will be charged when you submit.
           </p>
           <button
             type="button"
