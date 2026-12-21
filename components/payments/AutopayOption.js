@@ -19,6 +19,7 @@ export default function AutopayOption({ on, onToggle, card, onCardChange, custom
         <>
           <SavedCardField
             method="saved_card"
+            followPicker={false}
             locationID={locationID}
             customerID={customerID}
             cardToken={card}

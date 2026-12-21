@@ -59,6 +59,7 @@ export default function AutopayControl({ path, autoCharge, customerID, locationI
         <div className="space-y-2">
           <SavedCardField
             method="saved_card"
+            followPicker={false}
             locationID={locationID}
             customerID={customerID}
             cardToken={card}

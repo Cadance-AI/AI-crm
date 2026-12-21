@@ -72,7 +72,14 @@ import {
   closeCheckoutTab,
   CHECKOUT_TOAST,
 } from "@/lib/clover";
-import { PAYMENT_METHODS, NO_DEVICE_PAYMENT_METHODS } from "@/lib/paymentMethods";
+import { PAYMENT_METHODS, NO_DEVICE_PAYMENT_METHODS, SAVED_CARD_METHOD, MANUAL_CARD_METHOD } from "@/lib/paymentMethods";
+import SavedCardField from "@/components/payments/SavedCardField";
+import { useCardMethodSelect } from "@/lib/manualCardMode";
+
+// The add-package dialogs charge a saved card through /api/customer-package/add (one-time)
+// and /api/payment (flexible initial payment) — both dispatch "saved_card". "Manual card"
+// is the same charge after staff type in a card given over the phone.
+const ADD_PACKAGE_METHODS = [...NO_DEVICE_PAYMENT_METHODS, SAVED_CARD_METHOD, MANUAL_CARD_METHOD];
 import {
   dateInputToISO,
   todayDateInput,
@@ -2390,6 +2397,9 @@ function PackagesTab({ customerID, locationID }) {
   const [addInstallTarget, setAddInstallTarget] = useState(null); // { plan, outstanding }
   const toast = useToast();
   const { ready: cloverReady } = useCardProcessor(locationID);
+  const cardMethodSelect = useCardMethodSelect();
+  const [savedCardID, setSavedCardID] = useState("");
+  const [initialCardID, setInitialCardID] = useState("");
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -2572,6 +2582,15 @@ function PackagesTab({ customerID, locationID }) {
         return;
       }
     }
+    if (
+      addForm.billingType === "one_time" &&
+      addForm.billing.method === "saved_card" &&
+      totalAmount > 0 &&
+      !savedCardID
+    ) {
+      toast.error("Choose a saved card, or enter and save the card first.");
+      return;
+    }
     const checkoutTab = payWithClover ? openCheckoutTab() : null;
     setAdding(true);
     const payload = {
@@ -2591,7 +2610,10 @@ function PackagesTab({ customerID, locationID }) {
       billingType: addForm.billingType,
       billing:
         addForm.billingType === "one_time"
-          ? { method: addForm.billing.method }
+          ? {
+              method: addForm.billing.method,
+              ...(addForm.billing.method === "saved_card" ? { savedCardID } : {}),
+            }
           : addForm.billingType === "payment_plan"
             ? {
                 numberOfInstallments: Number(
@@ -3409,17 +3431,26 @@ function PackagesTab({ customerID, locationID }) {
                   <FormField label="Payment Method" required>
                     <div className="relative">
                       <select
-                        value={addForm.billing.method}
-                        onChange={(e) => setBilling("method", e.target.value)}
+                        value={cardMethodSelect.selectValue(addForm.billing.method)}
+                        onChange={(e) => setBilling("method", cardMethodSelect.methodFor(e.target.value))}
                         className="h-9 w-full appearance-none rounded-lg border border-border bg-background px-3 pr-8 text-[13px] outline-none focus:border-primary capitalize"
                       >
-                        {NO_DEVICE_PAYMENT_METHODS.map((m) => (
+                        {ADD_PACKAGE_METHODS.map((m) => (
                           <option key={m.value} value={m.value}>
                             {m.label}
                           </option>
                         ))}
                       </select>
                       <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+                    </div>
+                    <div className="mt-1.5">
+                      <SavedCardField
+                        method={addForm.billing.method}
+                        locationID={locationID}
+                        customerID={customerID}
+                        cardToken={savedCardID}
+                        onCardChange={setSavedCardID}
+                      />
                     </div>
                   </FormField>
                   {cloverNotConnected && (
@@ -3612,6 +3643,9 @@ function EnrollmentsTab({
   const [selectedPkg, setSelectedPkg] = useState(null);
   const [adding, setAdding] = useState(false);
   const { ready: cloverReady } = useCardProcessor(locationID);
+  const cardMethodSelect = useCardMethodSelect();
+  const [savedCardID, setSavedCardID] = useState("");
+  const [initialCardID, setInitialCardID] = useState("");
 
   const [cancelTarget, setCancelTarget] = useState(null);
   const [cancelling, setCancelling] = useState(false);
@@ -3890,6 +3924,24 @@ function EnrollmentsTab({
         return;
       }
     }
+    if (
+      addForm.billingType === "one_time" &&
+      addForm.billing.method === "saved_card" &&
+      enrTotalAmount > 0 &&
+      !savedCardID
+    ) {
+      toast.error("Choose a saved card, or enter and save the card first.");
+      return;
+    }
+    if (
+      addForm.billingType === "flexible" &&
+      Number(addForm.billing.initialPayment || 0) > 0 &&
+      addForm.billing.initialPaymentMethod === "saved_card" &&
+      !initialCardID
+    ) {
+      toast.error("Choose a saved card, or enter and save the card first.");
+      return;
+    }
     const checkoutTab =
       payWithClover || flexInitialByCard ? openCheckoutTab() : null;
     setAdding(true);
@@ -3914,7 +3966,10 @@ function EnrollmentsTab({
       billingType: addForm.billingType,
       billing:
         addForm.billingType === "one_time"
-          ? { method: addForm.billing.method }
+          ? {
+              method: addForm.billing.method,
+              ...(addForm.billing.method === "saved_card" ? { savedCardID } : {}),
+            }
           : addForm.billingType === "payment_plan"
             ? {
                 installmentMode: addForm.billing.installmentMode || "count",
@@ -3965,6 +4020,9 @@ function EnrollmentsTab({
         type: "package_purchase",
         amount: initialPayment,
         method: addForm.billing.initialPaymentMethod || "cash",
+        ...(addForm.billing.initialPaymentMethod === "saved_card"
+          ? { cardToken: initialCardID }
+          : {}),
       });
       if (!payRes.success) {
         closeCheckoutTab(checkoutTab);
@@ -4958,19 +5016,28 @@ function EnrollmentsTab({
                           <FormField label="Payment Method" required>
                             <div className="relative">
                               <select
-                                value={addForm.billing.method}
+                                value={cardMethodSelect.selectValue(addForm.billing.method)}
                                 onChange={(e) =>
-                                  setEnrBilling("method", e.target.value)
+                                  setEnrBilling("method", cardMethodSelect.methodFor(e.target.value))
                                 }
                                 className="h-8 w-full appearance-none rounded-lg border border-border bg-background px-3 pr-8 text-[12px] outline-none focus:border-primary capitalize"
                               >
-                                {NO_DEVICE_PAYMENT_METHODS.map((m) => (
+                                {ADD_PACKAGE_METHODS.map((m) => (
                                   <option key={m.value} value={m.value}>
                                     {m.label}
                                   </option>
                                 ))}
                               </select>
                               <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+                            </div>
+                            <div className="mt-1.5">
+                              <SavedCardField
+                                method={addForm.billing.method}
+                                locationID={locationID}
+                                customerID={customerID}
+                                cardToken={savedCardID}
+                                onCardChange={setSavedCardID}
+                              />
                             </div>
                           </FormField>
                           {cloverNotConnected && (
@@ -5164,21 +5231,30 @@ function EnrollmentsTab({
                                 />
                               </div>
                               <select
-                                value={addForm.billing.initialPaymentMethod}
+                                value={cardMethodSelect.selectValue(addForm.billing.initialPaymentMethod)}
                                 onChange={(e) =>
                                   setEnrBilling(
                                     "initialPaymentMethod",
-                                    e.target.value,
+                                    cardMethodSelect.methodFor(e.target.value),
                                   )
                                 }
                                 className="w-full rounded-md border border-border bg-background px-2.5 py-1.5 text-[11px] capitalize outline-none focus:border-primary"
                               >
-                                {NO_DEVICE_PAYMENT_METHODS.map((m) => (
+                                {ADD_PACKAGE_METHODS.map((m) => (
                                   <option key={m.value} value={m.value}>
                                     {m.label}
                                   </option>
                                 ))}
                               </select>
+                            </div>
+                            <div className="mt-1.5">
+                              <SavedCardField
+                                method={addForm.billing.initialPaymentMethod}
+                                locationID={locationID}
+                                customerID={customerID}
+                                cardToken={initialCardID}
+                                onCardChange={setInitialCardID}
+                              />
                             </div>
                           </div>
                           <div className="flex items-center justify-between pt-2 border-t border-border">
