@@ -30,7 +30,7 @@ const money = (amount) =>
 
 // Keys are the values getLocationProvider() returns; it also returns null, which falls
 // through to the unnamed wording below.
-const PROCESSOR_NAMES = { stripe: 'Stripe', clover: 'Clover' }
+const PROCESSOR_NAMES = { stripe: 'Stripe', clover: 'Clover', square: 'Square' }
 
 const CLOSED = {
   paid: {

@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import api from '@/lib/api'
 import { useCloverDevices } from '@/app/settings/payments/clover/useCloverDevices'
 import { resolveLocationID } from '@/app/settings/payments/clover/useCloverConnection'
+import { useCardProcessor } from '@/app/settings/payments/useCardProcessor'
 
 /** Spread into a terminal payment payload. The reader always shows its own tip screen. */
 export function terminalTipPayload() {
@@ -29,6 +30,10 @@ export default function TerminalDeviceField({
   const { devices, loading } = useCloverDevices(locationID)
   const resolved = resolveLocationID(locationID)
   const [stripeReaders, setStripeReaders] = useState(null)
+  // Square has no card readers yet: the backend refuses a terminal charge for it, so say
+  // so here instead of listing a Clover device that would not be charged.
+  const { provider } = useCardProcessor(method === 'terminal' ? locationID : null)
+  const squareLocation = provider === 'square'
 
   useEffect(() => {
     if (method !== 'terminal' || !resolved || (devices && devices.length > 0)) { setStripeReaders(null); return }
@@ -46,14 +51,17 @@ export default function TerminalDeviceField({
   // One terminal is not a choice — preselect it so staff are not made to pick the only
   // option. Runs only while nothing is chosen, so it never overrides a selection.
   useEffect(() => {
-    if (method === 'terminal' && options.length === 1 && !deviceID) onDeviceChange(options[0].id)
-  }, [method, options, deviceID, onDeviceChange])
+    if (method === 'terminal' && !squareLocation && options.length === 1 && !deviceID) onDeviceChange(options[0].id)
+  }, [method, squareLocation, options, deviceID, onDeviceChange])
 
   if (method !== 'terminal') return null
 
   const note = className ?? 'text-[11px] text-muted-foreground'
 
   if (!resolved) return <p className={note}>No location on this customer — a terminal payment needs one.</p>
+  if (squareLocation) {
+    return <p className={note}>Card readers aren&apos;t available with Square yet. Use Share Link to send a payment link instead.</p>
+  }
   if (loading) return <p className={note}>Loading terminals…</p>
 
   if (options.length === 0) {

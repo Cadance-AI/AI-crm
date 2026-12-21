@@ -7,7 +7,6 @@ import { useToast } from '@/components/ui/toast'
 import { hasPermission } from '@/lib/permissions'
 import LocationSelector from '@/components/shared/LocationSelector'
 import { useStripeConnection } from './useStripeConnection'
-import { useCloverConnection } from '@/app/settings/payments/clover/useCloverConnection'
 import { formatDate, formatDateTime } from '@/lib/utils'
 
 export default function StripeConnectionCard({ locationID: fixedLocationID = null }) {
@@ -15,17 +14,14 @@ export default function StripeConnectionCard({ locationID: fixedLocationID = nul
   const locationID = fixedLocationID ?? ownLocationID
   const {
     status, configured, accountName, accountId, chargesEnabled, detailsSubmitted,
-    connectedAt, webhookLastReceivedAt, paymentProvider, lastError,
-    connect, disconnect, setProvider,
+    connectedAt, webhookLastReceivedAt, lastError,
+    connect, disconnect,
   } = useStripeConnection(locationID)
-  const clover = useCloverConnection(locationID)
   const [busy, setBusy] = useState('')
   const toast = useToast()
 
   const canWrite = hasPermission('settings', 'payments', 'write')
   const canDelete = hasPermission('settings', 'payments', 'delete')
-  const bothConnected = status === 'connected' && clover.status === 'connected'
-  const effectiveProvider = paymentProvider || (status === 'connected' && clover.status !== 'connected' ? 'stripe' : clover.status === 'connected' && status !== 'connected' ? 'clover' : 'clover')
 
   async function handleConnect() {
     if (!locationID) { toast.error({ title: 'Select a location', message: 'Choose which studio location to connect Stripe for.' }); return }
@@ -42,21 +38,13 @@ export default function StripeConnectionCard({ locationID: fixedLocationID = nul
     else toast.error({ title: 'Disconnect failed', message: res.error })
   }
 
-  async function chooseProvider(p) {
-    setBusy('provider')
-    const res = await setProvider(p)
-    setBusy('')
-    if (res.success) toast.success({ title: 'Payment processor updated', message: `Card payments will now use ${p === 'stripe' ? 'Stripe' : 'Clover'}.` })
-    else toast.error({ title: 'Update failed', message: res.error })
-  }
-
   return (
     <article className="rounded-2xl border border-border bg-card p-6 shadow-sm">
       <div className="flex items-center justify-between gap-4">
         <div>
           <h3 className="text-base font-semibold text-foreground">Stripe</h3>
           <p className="mt-1 text-sm text-muted-foreground">
-            Accept card payments into this studio&apos;s own Stripe account. Runs alongside Clover — if both are connected, pick which one takes payments.
+            Accept card payments into this studio&apos;s own Stripe account. Runs alongside Clover and Square — if more than one is connected, pick which one takes payments above.
           </p>
         </div>
         {locationID && status === 'connected' && (
@@ -100,27 +88,6 @@ export default function StripeConnectionCard({ locationID: fixedLocationID = nul
 
       {locationID && lastError && status !== 'connected' && (
         <p className="mt-4 rounded-lg bg-red-50 p-3 text-sm text-red-700 dark:bg-red-500/10 dark:text-red-400">{lastError}</p>
-      )}
-
-      {locationID && bothConnected && (
-        <div className="mt-5 rounded-xl border border-border p-4">
-          <p className="text-sm font-medium text-foreground">Active card processor for this location</p>
-          <p className="mt-0.5 text-xs text-muted-foreground">Both Clover and Stripe are connected. New card payments use:</p>
-          <div className="mt-3 inline-flex rounded-lg border border-border bg-background p-0.5">
-            {[{ v: 'clover', label: 'Clover' }, { v: 'stripe', label: 'Stripe' }].map((o) => (
-              <button
-                key={o.v}
-                type="button"
-                disabled={!canWrite || busy === 'provider'}
-                onClick={() => chooseProvider(o.v)}
-                className={['h-8 px-4 rounded-md text-[13px] font-medium transition-colors',
-                  effectiveProvider === o.v ? 'bg-brand text-brand-foreground' : 'text-muted-foreground hover:text-foreground'].join(' ')}
-              >
-                {o.label}
-              </button>
-            ))}
-          </div>
-        </div>
       )}
 
       {locationID && configured && (

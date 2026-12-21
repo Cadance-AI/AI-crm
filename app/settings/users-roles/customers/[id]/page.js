@@ -1791,6 +1791,17 @@ function PaymentTimeline({ customerID, enrollmentID, payments: preloadedPayments
                               {p.notes}
                             </p>
                           )}
+                          {/* Square refunds settle asynchronously and can fail after the fact. */}
+                          {p.refundIssue && (
+                            <p className="text-[11px] font-medium text-rose-600 dark:text-rose-400 mt-0.5">
+                              {p.refundIssue}
+                            </p>
+                          )}
+                          {isRefund && !p.refundIssue && p.squareRefunds?.some((leg) => leg.status === "PENDING") && (
+                            <p className="text-[11px] text-muted-foreground mt-0.5">
+                              Card refund processing at Square
+                            </p>
+                          )}
                         </div>
                         <div className="flex flex-col items-end gap-1 shrink-0">
                           <span

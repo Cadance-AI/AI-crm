@@ -11,6 +11,11 @@ import StripeConnectionCard from '@/app/settings/payments/stripe/StripeConnectio
 import StripeReaderManager from '@/app/settings/payments/stripe/StripeReaderManager'
 import { useCloverConnection, resolveLocationID } from '@/app/settings/payments/clover/useCloverConnection'
 import { useStripeConnection } from '@/app/settings/payments/stripe/useStripeConnection'
+import SquareConnectionCard from '@/app/settings/payments/square/SquareConnectionCard'
+import { useSquareConnection } from '@/app/settings/payments/square/useSquareConnection'
+import ProcessorPicker from '@/app/settings/payments/ProcessorPicker'
+
+const PROVIDER_NAMES = { clover: 'Clover', stripe: 'Stripe', square: 'Square' }
 
 function ConnectCallbackToast() {
   const router = useRouter()
@@ -20,7 +25,7 @@ function ConnectCallbackToast() {
   useEffect(() => {
     const status = searchParams.get('status')
     if (!status) return
-    const provider = searchParams.get('provider') === 'stripe' ? 'Stripe' : 'Clover'
+    const provider = PROVIDER_NAMES[searchParams.get('provider')] || 'Clover'
     if (status === 'connected') {
       toast.success({ title: `${provider} connected`, message: `This location is now connected to ${provider}.` })
     } else if (status === 'error') {
@@ -47,19 +52,21 @@ function StatusDot({ status }) {
 const PROVIDERS = [
   { id: 'clover', label: 'Clover' },
   { id: 'stripe', label: 'Stripe' },
+  { id: 'square', label: 'Square' },
 ]
 
 function IntegrationsContent() {
   const searchParams = useSearchParams()
   const [locationID, setLocationID] = useState(null)
   const [provider, setProvider] = useState(() =>
-    searchParams.get('provider') === 'stripe' ? 'stripe' : 'clover',
+    PROVIDER_NAMES[searchParams.get('provider')] ? searchParams.get('provider') : 'clover',
   )
   const resolved = resolveLocationID(locationID)
 
   const clover = useCloverConnection(resolved)
   const stripe = useStripeConnection(resolved)
-  const statusFor = { clover: clover.status, stripe: stripe.status }
+  const square = useSquareConnection(resolved)
+  const statusFor = { clover: clover.status, stripe: stripe.status, square: square.status }
 
   return (
     <div className="mx-auto w-full max-w-5xl space-y-6">
@@ -86,6 +93,8 @@ function IntegrationsContent() {
         <p className="text-sm text-muted-foreground">Select a location to configure its payment providers.</p>
       ) : (
         <>
+          <ProcessorPicker locationID={resolved} />
+
           {/* Provider switcher */}
           <div className="flex items-center gap-1 rounded-full border border-border bg-card p-1 w-fit">
             {PROVIDERS.map((p) => {
@@ -118,6 +127,12 @@ function IntegrationsContent() {
             <div className="space-y-4">
               <StripeConnectionCard locationID={resolved} />
               <StripeReaderManager locationID={resolved} />
+            </div>
+          )}
+
+          {provider === 'square' && (
+            <div className="space-y-4">
+              <SquareConnectionCard locationID={resolved} />
             </div>
           )}
         </>

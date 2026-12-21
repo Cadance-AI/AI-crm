@@ -9,6 +9,29 @@ export default function PaymentCompletePage() {
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search)
+
+    // Square: the payment link sends the buyer here once the card is approved. Ask the
+    // backend to confirm with Square (the webhook may land a moment later) and retry a
+    // few times, since Square can take a few seconds to attach the payment to the order.
+    if (params.get('provider') === 'square') {
+      const ref = params.get('ref')
+      if (!ref) { setState('done'); return }
+      let cancelled = false
+      const check = async (attempt) => {
+        try {
+          const r = await fetch(`${API}/api/payments/square/verify?ref=${encodeURIComponent(ref)}`)
+          const data = await r.json()
+          if (cancelled) return
+          if (data?.data?.status === 'pending' && attempt < 4) { setTimeout(() => check(attempt + 1), 2000); return }
+          setState(data?.data?.status === 'pending' ? 'confirming' : 'done')
+        } catch {
+          if (!cancelled) setState('done')
+        }
+      }
+      check(0)
+      return () => { cancelled = true }
+    }
+
     const sessionId = params.get('session_id')
     if (!sessionId || params.get('provider') !== 'stripe') { setState('done'); return }
     // Backstop in case the webhook was missed — settles the payment server-side.
@@ -32,7 +55,9 @@ export default function PaymentCompletePage() {
         <p className="mt-2 text-sm text-muted-foreground">
           {state === 'checking'
             ? 'Confirming your payment…'
-            : state === 'pending'
+            : state === 'confirming'
+              ? "Thanks — your payment went through and the studio's records will update in a minute or two. You can close this window."
+              : state === 'pending'
               ? "Thanks — your bank payment is processing and can take a few business days to clear. You'll be notified once it's confirmed. You can close this window."
               : 'Thank you. Your payment has been recorded. You can close this window.'}
         </p>
