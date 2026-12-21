@@ -376,6 +376,7 @@ export default function CallbackReportPage() {
                   <option value="">All students</option>
                   <option value="Active">Active</option>
                   <option value="Inactive">Inactive</option>
+                  <option value="group_only">Group Only</option>
                 </select>
               </div>
             )}
