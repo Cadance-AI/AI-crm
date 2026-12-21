@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+﻿import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import api from '@/lib/api'
 import AssignMembershipForm from '../AssignMembershipForm'
@@ -30,7 +30,7 @@ describe('AssignMembershipForm: saved card', () => {
     render(<AssignMembershipForm customerID="c1" locationID="loc1" onSuccess={() => {}} onCancel={() => {}} />)
     const option = await screen.findByRole('option', { name: /Gold/ })
     fireEvent.change(option.closest('select'), { target: { value: 'm1' } })
-    fireEvent.click(await screen.findByRole('button', { name: 'Saved card' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Saved / manual card' }))
 
     const cardOption = await screen.findByRole('option', { name: /1111/ })
     const submit = screen.getByRole('button', { name: 'Assign Membership' })

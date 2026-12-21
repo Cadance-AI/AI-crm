@@ -1,9 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, fireEvent } from '@testing-library/react'
 import SavedCardField from '../SavedCardField'
 
-vi.mock('@/lib/api', () => ({ default: { get: vi.fn() } }))
+vi.mock('@/lib/api', () => ({ default: { get: vi.fn(), post: vi.fn() } }))
 import api from '@/lib/api'
+// Stripe.js is never loaded in tests: the card form is stubbed (see ManualCardEntry.test).
+vi.mock('@/lib/stripeJs', () => ({ getStripeInstance: vi.fn(() => new Promise(() => {})) }))
 
 const CARDS = [
   { id: 'pm_1', brand: 'visa', last4: '4242', expMonth: 4, expYear: 2029, savedAt: '2026-09-12T10:00:00.000Z' },
@@ -40,12 +42,46 @@ describe('SavedCardField', () => {
   })
 
   // Otherwise staff face a blank dropdown with no clue why, and no way to fix it.
-  it('explains that a card is only saved after a reader payment', async () => {
-    api.get.mockResolvedValue({ success: true, data: [] })
+  // With no card on file, typing one in from the phone call is the way forward.
+  it('with no saved cards, offers manual card entry straight away', async () => {
+    api.get.mockImplementation(async (url) =>
+      url.includes('/card-entry/config')
+        ? { success: true, data: { publishableKey: 'pk_test', stripeAccountId: 'acct_1' } }
+        : { success: true, data: [] },
+    )
     render(<SavedCardField {...props} />)
 
     await waitFor(() => expect(screen.getByText(/No saved cards for this customer/)).toBeInTheDocument())
-    expect(screen.getByText(/first time they pay on a Stripe reader/)).toBeInTheDocument()
+    expect(screen.getByText(/Enter the card they give you over the phone/)).toBeInTheDocument()
+    expect(screen.getByTestId('manual-card-entry')).toBeInTheDocument()
+  })
+
+  it('offers "Enter card manually" alongside existing cards, and clears the pick while typing', async () => {
+    const onCardChange = vi.fn()
+    api.get.mockImplementation(async (url) =>
+      url.includes('/card-entry/config')
+        ? { success: true, data: { publishableKey: 'pk_test', stripeAccountId: 'acct_1' } }
+        : { success: true, data: CARDS },
+    )
+    render(<SavedCardField {...props} cardToken="pm_1" onCardChange={onCardChange} />)
+
+    const option = await screen.findByRole('option', { name: /Enter card manually/ })
+    expect(screen.queryByTestId('manual-card-entry')).not.toBeInTheDocument()
+
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: option.value } })
+
+    expect(onCardChange).toHaveBeenCalledWith('')
+    expect(screen.getByTestId('manual-card-entry')).toBeInTheDocument()
+
+    // Cancelling goes back to the picker without charging anything new.
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByTestId('manual-card-entry')).not.toBeInTheDocument()
+  })
+
+  it('asks for a customer first instead of loading forever', () => {
+    render(<SavedCardField {...props} customerID={null} />)
+    expect(screen.getByText(/Choose a customer first/)).toBeInTheDocument()
+    expect(api.get).not.toHaveBeenCalled()
   })
 
   // A single card is not a choice — preselect it so the charge cannot be submitted
