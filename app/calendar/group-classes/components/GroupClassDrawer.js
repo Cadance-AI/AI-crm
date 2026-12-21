@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
@@ -9,6 +9,8 @@ import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import LocationSelector from '@/components/shared/LocationSelector'
 import api from '@/lib/api'
+import { getEffectiveBranch } from '@/lib/auth'
+import { studioDefaultForGroupClass } from '@/lib/groupClassDuration'
 import { toast } from '@/components/ui/toast'
 import ConflictPrompt from '../../components/ConflictPrompt'
 
@@ -105,7 +107,11 @@ export default function GroupClassDrawer({ open, onClose, lesson = null, schedul
   const [saving, setSaving] = useState(false)
   // Set when the backend says the instructor is already booked for some sessions.
   const [conflictPrompt, setConflictPrompt] = useState(null)
+  const [locations, setLocations] = useState([])
+  const classDurationTouched = useRef(false)
+  const scheduleDurationTouched = useRef(false)
   const target = lesson || createdLesson
+  const isNewClass = !lesson
 
   useEffect(() => {
     if (!open) return
@@ -113,7 +119,52 @@ export default function GroupClassDrawer({ open, onClose, lesson = null, schedul
     setSched(scheduleForm(schedule, lesson, effectiveFrom))
     setCreatedLesson(null)
     setConflictPrompt(null)
+    classDurationTouched.current = false
+    scheduleDurationTouched.current = false
   }, [open, lesson, schedule, effectiveFrom])
+
+  useEffect(() => {
+    if (!open || !isNewClass) return
+    let cancelled = false
+    api.get('/api/location?limit=200').then((res) => {
+      if (cancelled || !res.success || !Array.isArray(res.data)) return
+      setLocations(res.data.filter((loc) => loc.status?.toLowerCase() === 'active'))
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [open, isNewClass])
+
+  const classLocationId = form.locationID[0] || ''
+  const scheduleLocationId = sched.locationID || classLocationId
+  const classLocationKey = form.locationID.map(String).join(',')
+
+  const studioClassMinutes = () =>
+    studioDefaultForGroupClass(locations, {
+      selectedLocationIds: form.locationID,
+      scheduleLocationId,
+      activeBranchId: getEffectiveBranch(),
+    })
+  const studioScheduleMinutes = () =>
+    studioDefaultForGroupClass(locations, {
+      selectedLocationId: scheduleLocationId,
+      activeBranchId: getEffectiveBranch(),
+    })
+
+  // A new group class starts at the studio's Default Lesson Length.
+  // A duration the user typed, and an existing class, keep their own value.
+  useEffect(() => {
+    if (!open || !isNewClass || locations.length === 0) return
+    const classMinutes = String(studioClassMinutes())
+    const scheduleMinutes = String(studioScheduleMinutes())
+    if (!classDurationTouched.current) {
+      setForm((prev) => (prev.duration === classMinutes ? prev : { ...prev, duration: classMinutes }))
+    }
+    if (!scheduleDurationTouched.current) {
+      const next = classDurationTouched.current ? form.duration : scheduleMinutes
+      setSched((prev) => (prev.durationMinutes === next ? prev : { ...prev, durationMinutes: next }))
+    }
+  }, [open, isNewClass, locations, classLocationKey, scheduleLocationId, form.duration])
 
   useEffect(() => {
     if (!open || services.length) return
@@ -134,7 +185,10 @@ export default function GroupClassDrawer({ open, onClose, lesson = null, schedul
     return {
       daysOfWeek: sched.daysOfWeek,
       startTime: sched.startTime,
-      durationMinutes: Number(sched.durationMinutes) || Number(form.duration) || 60,
+      durationMinutes:
+        Number(sched.durationMinutes) ||
+        Number(form.duration) ||
+        (isNewClass && locations.length ? studioScheduleMinutes() : 60),
       startDate: sched.startDate,
       endDate: sched.endDate || null,
       teacherID: sched.teacherID || null,
@@ -162,7 +216,7 @@ export default function GroupClassDrawer({ open, onClose, lesson = null, schedul
         const check = await api.post('/api/class-schedule/check-conflicts', {
           ...scheduleFields(),
           locationID: sched.locationID || form.locationID[0],
-          durationMinutes: scheduleFields().durationMinutes ?? (Number(form.duration) || 60),
+          durationMinutes: scheduleFields().durationMinutes,
         })
         if (check.success && check.data?.hasConflicts) {
           setConflictPrompt({ ...check.data, tz: check.data.timezone })
@@ -176,7 +230,9 @@ export default function GroupClassDrawer({ open, onClose, lesson = null, schedul
         tags: form.tags.split(',').map((t) => t.trim()).filter(Boolean),
         isActive: form.isActive,
         calendarServiceID: form.calendarServiceID || undefined,
-        duration: Number(form.duration) || 60,
+        duration:
+          Number(form.duration) ||
+          (isNewClass && locations.length ? studioClassMinutes() : 60),
         color: form.color || undefined,
         locationID: form.locationID,
       }
@@ -294,7 +350,19 @@ export default function GroupClassDrawer({ open, onClose, lesson = null, schedul
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="gc-duration">Default duration (min)</Label>
-                <Input id="gc-duration" type="number" min="5" value={form.duration} onChange={(e) => set('duration', e.target.value)} />
+                <Input
+                  id="gc-duration"
+                  type="number"
+                  min="5"
+                  value={form.duration}
+                  onChange={(e) => {
+                    classDurationTouched.current = true
+                    set('duration', e.target.value)
+                    if (isNewClass && !scheduleDurationTouched.current) {
+                      setS('durationMinutes', e.target.value)
+                    }
+                  }}
+                />
               </div>
             </div>
             {selectedService && (
@@ -376,7 +444,10 @@ export default function GroupClassDrawer({ open, onClose, lesson = null, schedul
                       type="number"
                       min="5"
                       value={sched.durationMinutes}
-                      onChange={(e) => setS('durationMinutes', e.target.value)}
+                      onChange={(e) => {
+                        scheduleDurationTouched.current = true
+                        setS('durationMinutes', e.target.value)
+                      }}
                     />
                   </div>
                 </div>
