@@ -69,6 +69,28 @@ describe('Callback report', () => {
     expect(await screen.findByText('Nov 19, 2026 · Today')).toBeTruthy()
   })
 
+  it('offers Group Only in the customer student status filter and requests that status', async () => {
+    mockApi([])
+    render(<Page />)
+    await userEvent.click(await screen.findByRole('button', { name: /Customers/ }))
+
+    const status = (await screen.findByRole('option', { name: 'All students' })).closest('select')
+    expect([...status.options].map((option) => option.textContent)).toEqual([
+      'All students',
+      'Active',
+      'Inactive',
+      'Group Only',
+    ])
+
+    await userEvent.selectOptions(status, 'Group Only')
+    await waitFor(() => {
+      const customerCalls = get.mock.calls
+        .map(([path]) => String(path))
+        .filter((path) => path.startsWith('/api/customer?'))
+      expect(customerCalls.some((path) => path.includes('studentStatus=group_only'))).toBe(true)
+    })
+  })
+
   it('prefers the backend day key/status/timezone', () => {
     const info = resolveCallback({ callbackDate: '2026-11-20T17:00:00Z', callbackDayKey: '2026-11-20', callbackStatus: 'today', locationTimezone: 'America/New_York' })
     expect(info).toMatchObject({ dayKey: '2026-11-20', status: 'today' })
