@@ -20,6 +20,8 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import SearchInput from '@/components/ui/search-input'
+import { Checkbox } from '@/components/ui/checkbox'
+import { AddToStudioButton } from './AddToStudioDialog'
 import api from '@/lib/api'
 import { nameWithMembers, formatDate } from '@/lib/utils'
 import { dateInputToISO, todayDateInput } from '@/lib/studioLocalDate'
@@ -52,7 +54,7 @@ function StatusBadge({ active }) {
   )
 }
 
-function Shell({ count, noun, onAdd, addLabel, search, setSearch, children }) {
+function Shell({ count, noun, onAdd, addLabel, search, setSearch, addToStudio, children }) {
   return (
     <div className="flex flex-col gap-6">
       <div className="flex items-center justify-between gap-3">
@@ -61,6 +63,7 @@ function Shell({ count, noun, onAdd, addLabel, search, setSearch, children }) {
           <span className="inline-flex items-center rounded-md px-2 py-0.5 text-xs font-medium text-brand bg-background border border-border">
             {count} {count === 1 ? noun.replace(/s$/, '') : noun}
           </span>
+          {addToStudio && <AddToStudioButton {...addToStudio} />}
           <Button className="h-9 px-4 rounded-lg bg-brand hover:bg-brand-dark text-brand-foreground text-sm font-medium gap-2 shrink-0" onClick={onAdd}>
             <Plus className="h-4 w-4" />
             {addLabel}
@@ -74,8 +77,29 @@ function Shell({ count, noun, onAdd, addLabel, search, setSearch, children }) {
   )
 }
 
+const checkboxCls = 'rounded border-border data-[state=checked]:bg-brand data-[state=checked]:border-brand'
+
+/* Row selection for "Add N to studio", same as the Scheduled Offerings tables. */
+function useRowSelection(rows) {
+  const [selectedIds, setSelectedIds] = useState([])
+  // Drop ids that left the list (search, delete); a reload clears via clearSelection.
+  useEffect(() => { setSelectedIds((prev) => prev.filter((id) => rows.some((r) => r._id === id))) }, [rows])
+  const toggleOne = (id) => setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
+  const allSelected = rows.length > 0 && selectedIds.length === rows.length
+  const toggleAll = () => setSelectedIds(allSelected ? [] : rows.map((r) => r._id))
+  return { selectedIds, toggleOne, toggleAll, allSelected, clearSelection: () => setSelectedIds([]) }
+}
+
+function SelectAllHead({ selection }) {
+  return (
+    <TableHead className="w-10 py-3 pl-2 pr-0">
+      <Checkbox checked={selection.allSelected} onClick={selection.toggleAll} className={checkboxCls} aria-label="Select all" />
+    </TableHead>
+  )
+}
+
 /* Drag-to-reorder rows, same behaviour as the Scheduled Offerings tables. */
-function SortableRow({ id, disabled, onClick, children }) {
+function SortableRow({ id, disabled, onClick, selection, children }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id, disabled })
   const style = { transform: CSS.Transform.toString(transform), transition, opacity: isDragging ? 0.5 : 1 }
   return (
@@ -86,6 +110,11 @@ function SortableRow({ id, disabled, onClick, children }) {
           <GripVertical className="h-4 w-4" />
         </button>
       </TableCell>
+      {selection && (
+        <TableCell className="py-3 pl-2 pr-0 w-10" onClick={(e) => e.stopPropagation()}>
+          <Checkbox checked={selection.selectedIds.includes(id)} onClick={() => selection.toggleOne(id)} className={checkboxCls} aria-label="Select row" />
+        </TableCell>
+      )}
       {children}
     </TableRow>
   )
@@ -169,6 +198,8 @@ function ProductDialog({ open, onClose, product, onRefresh }) {
 
 export function ProductsTab() {
   const [rows, setRows] = useState([])
+  const selection = useRowSelection(rows)
+  const { clearSelection } = selection
   const [count, setCount] = useState(0)
   const [search, setSearch] = useState('')
   const [loading, setLoading] = useState(true)
@@ -183,8 +214,8 @@ export function ProductsTab() {
       const res = await api.get(`/api/product?${params}`)
       if (res.success) { setRows(Array.isArray(res.data) ? res.data : []); setCount(res.pagination?.total ?? res.data?.length ?? 0) }
       else toast.error('Failed to load products', { description: res.error })
-    } finally { setLoading(false) }
-  }, [])
+    } finally { setLoading(false); clearSelection() }
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { const t = setTimeout(() => load(search), 250); return () => clearTimeout(t) }, [search, load])
 
@@ -201,11 +232,19 @@ export function ProductsTab() {
   if (loading && rows.length === 0) return <div className="flex items-center justify-center h-64"><GlobalLoader variant="center" size="md" text="Loading products…" /></div>
 
   return (
-    <Shell count={count} noun="products" addLabel="Add Product" onAdd={() => { setEditing(null); setDialogOpen(true) }} search={search} setSearch={setSearch}>
+    <Shell
+      addToStudio={{
+        selectedIds: selection.selectedIds,
+        endpoint: '/api/product/bulk-add-location',
+        noun: ['product', 'products'],
+        onDone: () => load(search),
+      }}
+      count={count} noun="products" addLabel="Add Product" onAdd={() => { setEditing(null); setDialogOpen(true) }} search={search} setSearch={setSearch}>
       <SortableTable rows={rows} setRows={setRows} url="/api/product" reload={() => load(search)}>
         <TableHeader>
           <TableRow className="border-b border-border hover:bg-transparent bg-muted/30">
             <TableHead className="w-8 py-3 pl-2 pr-0" />
+            <SelectAllHead selection={selection} />
             <TableHead className="py-3 px-4 text-xs font-medium text-muted-foreground">Name</TableHead>
             <TableHead className="py-3 px-4 text-xs font-medium text-muted-foreground">Description</TableHead>
             <TableHead className="py-3 px-4 text-xs font-medium text-muted-foreground">Default Price</TableHead>
@@ -216,9 +255,9 @@ export function ProductsTab() {
         <TableBody>
           <SortableContext items={rows.map((r) => r._id)} strategy={verticalListSortingStrategy}>
           {rows.length === 0 ? (
-            <TableRow><TableCell colSpan={6} className="py-16 text-center text-sm text-muted-foreground">{search ? 'No products match your search.' : 'No products yet. Click "Add Product" to create one.'}</TableCell></TableRow>
+            <TableRow><TableCell colSpan={7} className="py-16 text-center text-sm text-muted-foreground">{search ? 'No products match your search.' : 'No products yet. Click "Add Product" to create one.'}</TableCell></TableRow>
           ) : rows.map((row) => (
-            <SortableRow key={row._id} id={row._id} disabled={!!search} onClick={() => { setEditing(row); setDialogOpen(true) }}>
+            <SortableRow key={row._id} id={row._id} selection={selection} disabled={!!search} onClick={() => { setEditing(row); setDialogOpen(true) }}>
               <TableCell className="py-3 px-4 text-sm font-medium text-foreground">{row.name}</TableCell>
               <TableCell className="py-3 px-4 text-sm text-muted-foreground max-w-[280px] truncate">{row.description || '—'}</TableCell>
               <TableCell className="py-3 px-4 text-sm text-foreground">{money(row.defaultPrice)}</TableCell>
@@ -297,6 +336,8 @@ function EventTypeDialog({ open, onClose, eventType, onRefresh }) {
 
 export function EventTypesTab() {
   const [rows, setRows] = useState([])
+  const selection = useRowSelection(rows)
+  const { clearSelection } = selection
   const [count, setCount] = useState(0)
   const [search, setSearch] = useState('')
   const [loading, setLoading] = useState(true)
@@ -311,8 +352,8 @@ export function EventTypesTab() {
       const res = await api.get(`/api/event-type?${params}`)
       if (res.success) { setRows(Array.isArray(res.data) ? res.data : []); setCount(res.pagination?.total ?? res.data?.length ?? 0) }
       else toast.error('Failed to load event types', { description: res.error })
-    } finally { setLoading(false) }
-  }, [])
+    } finally { setLoading(false); clearSelection() }
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { const t = setTimeout(() => load(search), 250); return () => clearTimeout(t) }, [search, load])
 
@@ -329,11 +370,19 @@ export function EventTypesTab() {
   if (loading && rows.length === 0) return <div className="flex items-center justify-center h-64"><GlobalLoader variant="center" size="md" text="Loading event types…" /></div>
 
   return (
-    <Shell count={count} noun="event types" addLabel="Add Event Type" onAdd={() => { setEditing(null); setDialogOpen(true) }} search={search} setSearch={setSearch}>
+    <Shell
+      addToStudio={{
+        selectedIds: selection.selectedIds,
+        endpoint: '/api/event-type/bulk-add-location',
+        noun: ['event type', 'event types'],
+        onDone: () => load(search),
+      }}
+      count={count} noun="event types" addLabel="Add Event Type" onAdd={() => { setEditing(null); setDialogOpen(true) }} search={search} setSearch={setSearch}>
       <SortableTable rows={rows} setRows={setRows} url="/api/event-type" reload={() => load(search)}>
         <TableHeader>
           <TableRow className="border-b border-border hover:bg-transparent bg-muted/30">
             <TableHead className="w-8 py-3 pl-2 pr-0" />
+            <SelectAllHead selection={selection} />
             <TableHead className="py-3 px-4 text-xs font-medium text-muted-foreground">Name</TableHead>
             <TableHead className="py-3 px-4 text-xs font-medium text-muted-foreground">Description</TableHead>
             <TableHead className="py-3 px-4 text-xs font-medium text-muted-foreground">Status</TableHead>
@@ -343,9 +392,9 @@ export function EventTypesTab() {
         <TableBody>
           <SortableContext items={rows.map((r) => r._id)} strategy={verticalListSortingStrategy}>
           {rows.length === 0 ? (
-            <TableRow><TableCell colSpan={5} className="py-16 text-center text-sm text-muted-foreground">{search ? 'No event types match your search.' : 'No event types yet. Click "Add Event Type" to create one.'}</TableCell></TableRow>
+            <TableRow><TableCell colSpan={6} className="py-16 text-center text-sm text-muted-foreground">{search ? 'No event types match your search.' : 'No event types yet. Click "Add Event Type" to create one.'}</TableCell></TableRow>
           ) : rows.map((row) => (
-            <SortableRow key={row._id} id={row._id} disabled={!!search} onClick={() => { setEditing(row); setDialogOpen(true) }}>
+            <SortableRow key={row._id} id={row._id} selection={selection} disabled={!!search} onClick={() => { setEditing(row); setDialogOpen(true) }}>
               <TableCell className="py-3 px-4 text-sm font-medium text-foreground">{row.name}</TableCell>
               <TableCell className="py-3 px-4 text-sm text-muted-foreground max-w-[320px] truncate">{row.description || '—'}</TableCell>
               <TableCell className="py-3 px-4"><StatusBadge active={row.isActive} /></TableCell>
@@ -519,6 +568,8 @@ function TemplateDialog({ open, onClose, template, products, eventTypes, onRefre
 
 export function SavedTemplatesTab() {
   const [rows, setRows] = useState([])
+  const selection = useRowSelection(rows)
+  const { clearSelection } = selection
   const [count, setCount] = useState(0)
   const [search, setSearch] = useState('')
   const [loading, setLoading] = useState(true)
@@ -541,8 +592,8 @@ export function SavedTemplatesTab() {
       else toast.error('Failed to load templates', { description: tRes.error })
       if (pRes.success) setProducts(Array.isArray(pRes.data) ? pRes.data : [])
       if (eRes.success) setEventTypes(Array.isArray(eRes.data) ? eRes.data : [])
-    } finally { setLoading(false) }
-  }, [])
+    } finally { setLoading(false); clearSelection() }
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { const t = setTimeout(() => load(search), 250); return () => clearTimeout(t) }, [search, load])
 
@@ -564,11 +615,21 @@ export function SavedTemplatesTab() {
   if (loading && rows.length === 0) return <div className="flex items-center justify-center h-64"><GlobalLoader variant="center" size="md" text="Loading templates…" /></div>
 
   return (
-    <Shell count={count} noun="templates" addLabel="Add Template" onAdd={() => { setEditing(null); setDialogOpen(true) }} search={search} setSearch={setSearch}>
+    <Shell
+      addToStudio={{
+        selectedIds: selection.selectedIds,
+        endpoint: '/api/purchase-template/bulk-add-location',
+        noun: ['template', 'templates'],
+        alsoAddedLabel: 'Products and event types',
+        description: "The templates stay at their current studios too. Any product or event type they use that the studio doesn't have yet is added to it.",
+        onDone: () => load(search),
+      }}
+      count={count} noun="templates" addLabel="Add Template" onAdd={() => { setEditing(null); setDialogOpen(true) }} search={search} setSearch={setSearch}>
       <SortableTable rows={rows} setRows={setRows} url="/api/purchase-template" reload={() => load(search)}>
         <TableHeader>
           <TableRow className="border-b border-border hover:bg-transparent bg-muted/30">
             <TableHead className="w-8 py-3 pl-2 pr-0" />
+            <SelectAllHead selection={selection} />
             <TableHead className="py-3 px-4 text-xs font-medium text-muted-foreground">Template Name</TableHead>
             <TableHead className="py-3 px-4 text-xs font-medium text-muted-foreground">Event Type</TableHead>
             <TableHead className="py-3 px-4 text-xs font-medium text-muted-foreground">Default Products</TableHead>
@@ -580,9 +641,9 @@ export function SavedTemplatesTab() {
         <TableBody>
           <SortableContext items={rows.map((r) => r._id)} strategy={verticalListSortingStrategy}>
           {rows.length === 0 ? (
-            <TableRow><TableCell colSpan={7} className="py-16 text-center text-sm text-muted-foreground">{search ? 'No templates match your search.' : 'No saved templates yet. Click "Add Template" to create one.'}</TableCell></TableRow>
+            <TableRow><TableCell colSpan={8} className="py-16 text-center text-sm text-muted-foreground">{search ? 'No templates match your search.' : 'No saved templates yet. Click "Add Template" to create one.'}</TableCell></TableRow>
           ) : rows.map((row) => (
-            <SortableRow key={row._id} id={row._id} disabled={!!search} onClick={() => openEdit(row)}>
+            <SortableRow key={row._id} id={row._id} selection={selection} disabled={!!search} onClick={() => openEdit(row)}>
               <TableCell className="py-3 px-4 text-sm font-medium text-foreground">{row.name}</TableCell>
               <TableCell className="py-3 px-4 text-sm text-foreground">{row.eventTypeID?.name || '—'}</TableCell>
               <TableCell className="py-3 px-4 text-sm text-muted-foreground">{row.lineItems?.length ?? 0} product{(row.lineItems?.length ?? 0) !== 1 ? 's' : ''}</TableCell>
