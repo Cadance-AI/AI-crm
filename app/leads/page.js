@@ -457,6 +457,8 @@ function LeadsPageInner() {
         location: branchLocation?.name || '',
         locationID: branchId ? [branchId] : undefined,
         organisationID: user.organisationID,
+        // Original creation date for leads from an old system; blank = today.
+        createdAt: (row.createdAt || '').trim() || undefined,
       }
     })
     const result = await api.post('/api/lead/bulk', leadsWithOrg)
