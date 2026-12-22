@@ -28,7 +28,8 @@ function termLabel(term) {
   return term.termStatus || '—'
 }
 
-export default function LocationBillingList({ terms = [], subscription = {}, catalog, loading = false, error = '' }) {
+export default function LocationBillingList({ terms = [], subscription = {}, catalog, loading = false, error = '', usage = null }) {
+  const usageByLocation = new Map((usage?.locations || []).map((row) => [String(row.locationID), row]))
   const corePrice = catalog?.core?.pricePerLocation ?? 399
   const kiraPrice = catalog?.kira?.pricePerLocation ?? 299
   const timeZone = subscription.billingTimezone
@@ -88,6 +89,8 @@ export default function LocationBillingList({ terms = [], subscription = {}, cat
                 <th className="px-3 py-2 font-medium">Billing term</th>
                 <th className="px-3 py-2 font-medium">Started</th>
                 <th className="px-3 py-2 font-medium">Renews</th>
+                <th className="px-3 py-2 font-medium">Outbound SMS</th>
+                <th className="px-3 py-2 font-medium">Call minutes</th>
                 <th className="px-3 py-2 font-medium">Core</th>
                 <th className="px-3 py-2 font-medium">Kira</th>
                 <th className="px-3 py-2 font-medium">Charge</th>
@@ -114,17 +117,46 @@ export default function LocationBillingList({ terms = [], subscription = {}, cat
                         ? `Ends ${formatTermDate(term.currentPeriodEnd, timeZone)}`
                         : '—'}
                   </td>
+                  <td className="px-3 py-2.5 text-[#33475b]">
+                    {Number(usageByLocation.get(String(term.locationID))?.outboundSmsSegments || 0).toLocaleString()}
+                  </td>
+                  <td className="px-3 py-2.5 text-[#33475b]">
+                    {Number(usageByLocation.get(String(term.locationID))?.connectedCallMinutes || 0).toLocaleString(undefined, { maximumFractionDigits: 2 })}
+                  </td>
                   <td className="px-3 py-2.5 text-[#33475b]">{formatMoney(term.charge?.core || 0, { cents: true })}</td>
                   <td className="px-3 py-2.5 text-[#33475b]">{formatMoney(term.charge?.kira || 0, { cents: true })}</td>
                   <td className="px-3 py-2.5 font-medium text-[#33475b]">{formatMoney(term.charge?.total || 0, { cents: true })}</td>
                 </tr>
               ))}
+              {usage?.unassigned ? (
+                <tr className="border-b border-[#e5e8eb] last:border-0">
+                  <td className="px-3 py-2.5 font-medium text-[#33475b]">Unassigned</td>
+                  <td className="px-3 py-2.5 text-[#516f90]">—</td>
+                  <td className="px-3 py-2.5 text-[#516f90]">—</td>
+                  <td className="px-3 py-2.5 text-[#516f90]">—</td>
+                  <td className="px-3 py-2.5 text-[#516f90]">—</td>
+                  <td className="px-3 py-2.5 text-[#33475b]">{Number(usage.unassigned.outboundSmsSegments || 0).toLocaleString()}</td>
+                  <td className="px-3 py-2.5 text-[#33475b]">
+                    {Number(usage.unassigned.connectedCallMinutes || 0).toLocaleString(undefined, { maximumFractionDigits: 2 })}
+                  </td>
+                  <td className="px-3 py-2.5 text-[#33475b]">—</td>
+                  <td className="px-3 py-2.5 text-[#33475b]">—</td>
+                  <td className="px-3 py-2.5 text-[#33475b]">—</td>
+                </tr>
+              ) : null}
             </tbody>
             <tfoot>
               <tr className="bg-[#f5f8fa]">
-                <td className="px-3 py-2.5 font-semibold text-[#33475b]" colSpan={7}>
+                <td className="px-3 py-2.5 font-semibold text-[#33475b]" colSpan={5}>
                   Organisation total
                 </td>
+                <td className="px-3 py-2.5 font-semibold text-[#33475b]">
+                  {usage ? Number(usage.organisation?.outboundSmsSegments || 0).toLocaleString() : '—'}
+                </td>
+                <td className="px-3 py-2.5 font-semibold text-[#33475b]">
+                  {usage ? Number(usage.organisation?.connectedCallMinutes || 0).toLocaleString(undefined, { maximumFractionDigits: 2 }) : '—'}
+                </td>
+                <td colSpan={2} />
                 <td className="px-3 py-2.5 font-semibold text-[#33475b]">{formatMoney(total, { cents: true })}</td>
               </tr>
             </tfoot>

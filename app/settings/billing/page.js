@@ -11,6 +11,7 @@ import PlansTab from './components/PlansTab'
 import TipsTab from './components/TipsTab'
 import CadanceInvoicePreview from './components/CadanceInvoicePreview'
 import LocationBillingList from './components/LocationBillingList'
+import UsageByLocation, { AlertList } from './components/UsageByLocation'
 import { BouncedCheckFeeSettings } from './components/OverviewTab'
 import {
   CORE,
@@ -55,6 +56,9 @@ export default function BillingPage() {
   const [billingSubscription, setBillingSubscription] = useState({})
   const [billingCatalog, setBillingCatalog] = useState(null)
   const [billingError, setBillingError] = useState('')
+  const [usage, setUsage] = useState(null)
+  const [usageError, setUsageError] = useState('')
+  const [usageLoading, setUsageLoading] = useState(true)
 
   useEffect(() => {
     const user = getCurrentUser()
@@ -65,12 +69,23 @@ export default function BillingPage() {
     })
 
     async function loadBillingData() {
-      const [payRes, pkgRes, locationRes, cadanceRes] = await Promise.all([
+      const [payRes, pkgRes, locationRes, cadanceRes, usageRes] = await Promise.all([
         api.get('/api/payment?limit=50'),
         api.get('/api/customer-package?status=active&limit=100'),
         api.get('/api/location?limit=200'),
         api.get('/api/organisation/cadance-subscription'),
+        api.get('/api/organisation/cadance-usage'),
       ])
+      if (usageRes.success) {
+        setUsage(usageRes.data)
+        const meteredSms = usageRes.data?.organisation?.outboundSmsSegments
+        const meteredMinutes = usageRes.data?.organisation?.connectedCallMinutes
+        if (meteredSms != null) setOutboundSmsUsed(meteredSms)
+        if (meteredMinutes != null) setCallMinutesUsed(meteredMinutes)
+      } else {
+        setUsageError(usageRes.error || usageRes.message || 'Unable to load billing usage')
+      }
+      setUsageLoading(false)
       if (payRes.success) setPayments(payRes.data || [])
       if (pkgRes.success) setActivePackages(pkgRes.data || [])
       if (locationRes.success) setLocationsUsed(locationRes.pagination?.total ?? countFrom(locationRes.data))
@@ -89,13 +104,19 @@ export default function BillingPage() {
       } else {
         setBillingError(cadanceRes.error || cadanceRes.message || 'Unable to load billing details')
       }
+      if (usageRes.success) {
+        const meteredSms = usageRes.data?.organisation?.outboundSmsSegments
+        const meteredMinutes = usageRes.data?.organisation?.connectedCallMinutes
+        if (meteredSms != null) setOutboundSmsUsed(meteredSms)
+        if (meteredMinutes != null) setCallMinutesUsed(meteredMinutes)
+      }
       setLoadingBilling(false)
     }
     loadBillingData()
   }, [])
 
   const locationCount = locationsUsed == null ? 1 : Math.max(1, locationsUsed)
-  const smsAllowance = outboundSmsAllowance({ kiraEnabled }) * locationCount
+  const smsAllowance = usage?.allowance?.outboundSmsSegments ?? outboundSmsAllowance({ kiraEnabled }) * locationCount
   const invoicePreview = useMemo(
     () =>
       buildCadanceInvoicePreview({
@@ -222,13 +243,19 @@ export default function BillingPage() {
               </div>
             </section>
 
+            <AlertList alerts={usage?.alerts} />
+
             <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
               <UsageMeter
                 title="SMS Segments"
                 used={outboundSmsUsed}
                 limit={smsAllowance}
                 unit="outbound segments"
-                tier={`${smsAllowance.toLocaleString()} outbound included (${kiraEnabled ? 'Core + Kira' : 'Core only'}) × locations`}
+                tier={
+                  usage?.cycle?.trial
+                    ? `${smsAllowance.toLocaleString()} outbound segments for the organisation during the trial`
+                    : `${smsAllowance.toLocaleString()} outbound included (${kiraEnabled ? 'Core + Kira' : 'Core only'}) × locations`
+                }
                 primaryLabel="View usage"
                 onPrimary={() => setActive('sms')}
                 secondaryLabel="Manage usage"
@@ -262,27 +289,34 @@ export default function BillingPage() {
             catalog={billingCatalog}
             loading={loadingBilling}
             error={billingError}
+            usage={usage}
           />
         )}
         {active === 'sms' && (
-          <UsageMeter
-            title="SMS segments"
-            used={outboundSmsUsed}
-            limit={smsAllowance}
-            unit="outbound segments"
-            tier={`${smsAllowance.toLocaleString()} outbound included this cycle`}
-            note="Track all inbound and outbound segments (staff, workflows, agents). Only outbound draws from the shared allowance. Overage is $0.03 per outbound segment. Counters fill when SMS metering is connected."
-          />
+          <div className="space-y-4">
+            <UsageMeter
+              title="SMS segments"
+              used={outboundSmsUsed}
+              limit={smsAllowance}
+              unit="outbound segments"
+              tier={`${smsAllowance.toLocaleString()} outbound included this cycle`}
+              note="Track all inbound and outbound segments (staff, workflows, agents). Only outbound draws from the shared allowance. Overage is $0.03 per outbound segment."
+            />
+            <UsageByLocation usage={usage} mode="sms" loading={usageLoading} error={usageError} />
+          </div>
         )}
         {active === 'call-minutes' && (
-          <UsageMeter
-            title="Call minutes"
-            used={callMinutesUsed}
-            limit={null}
-            unit="minutes"
-            tier="No voice pricing in V1"
-            note="Track all connected inbound and outbound minutes by location — staff and AI. Shown on the account for visibility; $0 on the Cadance invoice."
-          />
+          <div className="space-y-4">
+            <UsageMeter
+              title="Call minutes"
+              used={callMinutesUsed}
+              limit={null}
+              unit="minutes"
+              tier="No voice pricing in V1"
+              note="Track all connected inbound and outbound minutes by location — staff and AI. Shown on the account for visibility; $0 on the Cadance invoice."
+            />
+            <UsageByLocation usage={usage} mode="calls" loading={usageLoading} error={usageError} />
+          </div>
         )}
 
         {active === 'transactions' && (
