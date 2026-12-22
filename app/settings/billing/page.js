@@ -10,6 +10,7 @@ import InvoicesTab from './components/InvoicesTab'
 import PlansTab from './components/PlansTab'
 import TipsTab from './components/TipsTab'
 import CadanceInvoicePreview from './components/CadanceInvoicePreview'
+import LocationBillingList from './components/LocationBillingList'
 import { BouncedCheckFeeSettings } from './components/OverviewTab'
 import {
   CORE,
@@ -50,6 +51,10 @@ export default function BillingPage() {
   const [callMinutesUsed, setCallMinutesUsed] = useState(null)
   const [cadanceStatus, setCadanceStatus] = useState('trial')
   const [account, setAccount] = useState({ name: 'Studio', email: '', contact: '' })
+  const [locationTerms, setLocationTerms] = useState([])
+  const [billingSubscription, setBillingSubscription] = useState({})
+  const [billingCatalog, setBillingCatalog] = useState(null)
+  const [billingError, setBillingError] = useState('')
 
   useEffect(() => {
     const user = getCurrentUser()
@@ -75,9 +80,14 @@ export default function BillingPage() {
         setOutboundSmsUsed(sub.outboundSmsUsed ?? null)
         setCallMinutesUsed(sub.callMinutesUsed ?? null)
         setCadanceStatus(sub.status || 'trial')
+        setBillingSubscription(sub)
+        setLocationTerms(Array.isArray(cadanceRes.data?.locationTerms) ? cadanceRes.data.locationTerms : [])
+        setBillingCatalog(cadanceRes.data?.catalog || null)
         if (cadanceRes.data?.locationCount != null) {
           setLocationsUsed(cadanceRes.data.locationCount)
         }
+      } else {
+        setBillingError(cadanceRes.error || cadanceRes.message || 'Unable to load billing details')
       }
       setLoadingBilling(false)
     }
@@ -194,7 +204,16 @@ export default function BillingPage() {
                 </div>
                 <div>
                   <p className="text-sm text-[#516f90]">Next Renewal</p>
-                  <p className="mt-2 text-[28px] font-semibold leading-none text-[#33475b]">—</p>
+                  <p className="mt-2 text-[28px] font-semibold leading-none text-[#33475b]">
+                    {billingSubscription.nextRenewalAt
+                      ? new Intl.DateTimeFormat('en-US', {
+                          month: 'short',
+                          day: 'numeric',
+                          year: 'numeric',
+                          timeZone: billingSubscription.billingTimezone || undefined,
+                        }).format(new Date(billingSubscription.nextRenewalAt))
+                      : '—'}
+                  </p>
                   <p className="mt-2 text-sm text-[#516f90]">Billed monthly per location once Cadance checkout is on.</p>
                   <p className="mt-1 text-sm text-[#516f90]">
                     SMS overage at ${SMS_OVERAGE_RATE.toFixed(2)}/outbound segment after the allowance.
@@ -237,13 +256,12 @@ export default function BillingPage() {
         )}
 
         {active === 'locations' && (
-          <UsageMeter
-            title="Locations"
-            used={locationsUsed}
-            limit={null}
-            unit="locations"
-            tier={`Core ${formatMoney(CORE.pricePerLocation)} + optional Kira ${formatMoney(KIRA.pricePerLocation)} per location / month`}
-            note="Cadance V1 is priced per location. SMS allowances and invoice lines scale with the location count."
+          <LocationBillingList
+            terms={locationTerms}
+            subscription={billingSubscription}
+            catalog={billingCatalog}
+            loading={loadingBilling}
+            error={billingError}
           />
         )}
         {active === 'sms' && (
