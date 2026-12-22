@@ -2221,8 +2221,11 @@ function InboxPageContent() {
       // Page 1 also pulls rare SMS stored on the linked customer id into this thread.
       let linkedMsgs = []
       if (page === 1 && linkedCustomerId && linkedCustomerId !== leadID) {
+        // The linked customer conversation also contains the lead's messages, and its
+        // default page is only the newest 5. Load the full recent history so texts
+        // stored only on the customer id are included in the kept lead thread.
         const linkedRes = await api
-          .get(`/api/smsHistory/conversations/${linkedCustomerId}?page=1`)
+          .get(`/api/smsHistory/conversations/${linkedCustomerId}?page=1&limit=200`)
           .catch(() => null)
         linkedMsgs = Array.isArray(linkedRes?.data?.messages) ? linkedRes.data.messages : []
       }
