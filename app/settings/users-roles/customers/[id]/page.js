@@ -72,7 +72,7 @@ import {
   closeCheckoutTab,
   CHECKOUT_TOAST,
 } from "@/lib/clover";
-import { PAYMENT_METHODS, NO_DEVICE_PAYMENT_METHODS, SAVED_CARD_METHOD, MANUAL_CARD_METHOD } from "@/lib/paymentMethods";
+import { PAYMENT_METHODS, NO_DEVICE_PAYMENT_METHODS, SAVED_CARD_METHOD, MANUAL_CARD_METHOD, paymentMethodLabel } from "@/lib/paymentMethods";
 import SavedCardField from "@/components/payments/SavedCardField";
 import { useCardMethodSelect } from "@/lib/manualCardMode";
 
@@ -223,6 +223,8 @@ function IssueRefundDialog({ open, onClose, payment, customerID, onSuccess }) {
         0,
     ),
   );
+  // A wallet top-up is already in the wallet, so it can only go back out.
+  const destinations = REFUND_DESTINATIONS.filter((d) => d.value !== "wallet" || payment?.type !== "wallet_topup");
   const enteredAmount = parseFloat(amount);
   const overRemaining =
     amount !== "" && !isNaN(enteredAmount) && enteredAmount > maxRefundable;
@@ -289,8 +291,8 @@ function IssueRefundDialog({ open, onClose, payment, customerID, onSuccess }) {
               <p className="mt-0.5 text-[16px] font-semibold text-foreground">
                 ${Number(payment.amount).toFixed(2)}
               </p>
-              <p className="text-[11px] capitalize text-muted-foreground">
-                via {payment.method}
+              <p className="text-[11px] text-muted-foreground">
+                Via {paymentMethodLabel(payment.method)}
               </p>
             </div>
             <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2.5">
@@ -343,7 +345,7 @@ function IssueRefundDialog({ open, onClose, payment, customerID, onSuccess }) {
             <legend className="mb-1.5 text-[12px] font-medium text-muted-foreground">
               Refund to<span className="text-destructive ml-0.5">*</span>
             </legend>
-            {REFUND_DESTINATIONS.map((d) => (
+            {destinations.map((d) => (
               <label
                 key={d.value}
                 className={`flex items-start gap-2.5 rounded-xl border p-3 cursor-pointer transition-colors ${
@@ -1599,6 +1601,10 @@ function PaymentTimeline({ customerID, enrollmentID, payments: preloadedPayments
     setLoading(false);
   }
 
+  useTerminalChargeSettled(() => {
+    if (fetchedPayments !== null) load(true);
+  });
+
   function toggle() {
     if (!open) load();
     setOpen((v) => !v);
@@ -1673,6 +1679,7 @@ function PaymentTimeline({ customerID, enrollmentID, payments: preloadedPayments
     package_purchase: "Payment",
     event_purchase: "Purchase",
     credit_topup: "Credit Top-up",
+    wallet_topup: "Wallet Top-up",
     refund: "Refund",
     session_payment: "Session Payment",
     membership_purchase: "Membership Purchase",
@@ -1817,7 +1824,7 @@ function PaymentTimeline({ customerID, enrollmentID, payments: preloadedPayments
                           </span>
                           <div className="flex items-center gap-1.5">
                             <span className="text-[11px] capitalize text-muted-foreground">
-                              {methodIcon[p.method] ?? ""} {p.method}
+                              {methodIcon[p.method] ?? ""} {paymentMethodLabel(p.method)}
                             </span>
                             {p.status !== "completed" && (
                               <span
@@ -3685,8 +3692,9 @@ function EnrollmentsTab({
 
   const toast = useToast();
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  // quiet: refresh in place. The spinner replaces the whole tab, closing any open form.
+  const load = useCallback(async (options) => {
+    if (options?.quiet !== true) setLoading(true);
     try {
       const [enrRes, allRes, calRes] = await Promise.all([
         api.get(`/api/enrollment?customerID=${customerID}`),
@@ -3745,6 +3753,8 @@ function EnrollmentsTab({
   useEffect(() => {
     load();
   }, [load]);
+  // Otherwise a paid enrollment keeps saying "payment pending" and offering Pay Now.
+  useTerminalChargeSettled(() => load({ quiet: true }));
 
   function openCreateAndAddFlow() {
     setCreateEnrollmentOpen(true);
@@ -5513,6 +5523,7 @@ function PurchasesTab({ customerID, customerName, locationID, initialPurchaseID 
   }, [customerID]);
 
   useEffect(() => { load(); }, [load]);
+  useTerminalChargeSettled(load);
 
   const paymentsFor = (purchaseID) =>
     payments.filter((p) => String(p.purchaseID?._id ?? p.purchaseID) === String(purchaseID));
@@ -5949,7 +5960,7 @@ function PaymentsTab({ customerID }) {
       );
       if (payRes.success) {
         setPayments(payRes.data || []);
-        setTotal(payRes.meta?.total ?? payRes.data?.length ?? 0);
+        setTotal(payRes.pagination?.total ?? payRes.data?.length ?? 0);
       }
       setLoading(false);
     },
@@ -6040,8 +6051,8 @@ function PaymentsTab({ customerID }) {
                         {p.type === "refund" ? "-" : ""}$
                         {Number(p.amount).toFixed(2)}
                       </td>
-                      <td className="px-4 py-3 capitalize text-muted-foreground">
-                        {p.method}
+                      <td className="px-4 py-3 text-muted-foreground">
+                        {paymentMethodLabel(p.method)}
                       </td>
                       <td className="px-4 py-3 text-muted-foreground">
                         {p.enrollmentID?.package?.packageName ?? "—"}

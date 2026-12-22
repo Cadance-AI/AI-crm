@@ -1,5 +1,7 @@
-import { render, screen, fireEvent } from '@testing-library/react'
+import { act, render, screen, fireEvent } from '@testing-library/react'
 import { describe, it, expect, vi } from 'vitest'
+import api from '@/lib/api'
+import { TERMINAL_CHARGE_SETTLED_EVENT } from '@/lib/terminalCharge'
 import CustomerMembershipsTab from '../CustomerMembershipsTab'
 
 const row = (id, status, extra = {}) => ({
@@ -36,5 +38,14 @@ describe('CustomerMembershipsTab status picker', () => {
 
     fireEvent.change(status, { target: { value: 'expired' } })
     expect(screen.getByText('No expired memberships.')).toBeTruthy()
+  })
+
+  it('reloads in place once a card-reader charge finishes', async () => {
+    render(<CustomerMembershipsTab customerID="cust" />)
+    const picker = await screen.findByLabelText('Membership status')
+    const before = api.get.mock.calls.length
+    await act(async () => { window.dispatchEvent(new Event(TERMINAL_CHARGE_SETTLED_EVENT)) })
+    expect(api.get.mock.calls.length).toBeGreaterThan(before)
+    expect(screen.getByLabelText('Membership status')).toBe(picker) // never replaced by the spinner
   })
 })

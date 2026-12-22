@@ -6,6 +6,7 @@ import api from '@/lib/api'
 import { formatDate } from '@/lib/utils'
 import { formatStudioDate, formatStudioTime } from '@/lib/studioLocalDate'
 import { useStudioTimezone } from '@/lib/hooks/useStudioTimezone'
+import { useTerminalChargeSettled } from '@/lib/hooks/useTerminalChargeSettled'
 import { toast } from '@/components/ui/toast'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent } from '@/components/ui/sheet'
@@ -76,8 +77,9 @@ export default function CustomerMembershipsTab({ customerID, locationID }) {
     })
   }
 
-  const load = useCallback(async () => {
-    setLoading(true)
+  // quiet: refresh in place. The spinner replaces the whole tab, closing any open form.
+  const load = useCallback(async (options) => {
+    if (options?.quiet !== true) setLoading(true)
     try {
       const [memRes, planRes, calRes] = await Promise.all([
         api.get(`/api/customer-membership/customer/${customerID}`),
@@ -103,6 +105,8 @@ export default function CustomerMembershipsTab({ customerID, locationID }) {
   }, [customerID])
 
   useEffect(() => { load() }, [load])
+  // Otherwise a membership paid on the reader keeps saying it is unpaid.
+  useTerminalChargeSettled(() => load({ quiet: true }))
 
   async function handleCancel(refundOption, refundAmount) {
     if (!cancelTarget) return
