@@ -6293,6 +6293,8 @@ function IntroTab({ customer, onUpdated }) {
   const [savingPurchase, setSavingPurchase] = useState(false);
   // Cancel the intro purchase itself (not just its lesson).
   const [cancelIntroOpen, setCancelIntroOpen] = useState(false);
+  // Which intro is being cancelled: a student can have more than one.
+  const [introToCancel, setIntroToCancel] = useState(null);
   const [cancellingIntro, setCancellingIntro] = useState(false);
   const [editForm, setEditForm] = useState({
     amount: "",
@@ -6357,7 +6359,7 @@ function IntroTab({ customer, onUpdated }) {
   // The same choices as cancelling any other purchase: refund the way it was paid,
   // credit the wallet, or no refund.
   async function handleCancelIntro(refundOption, refundAmount) {
-    const p = data?.purchase;
+    const p = introToCancel;
     if (!p || cancellingIntro) return;
     setCancellingIntro(true);
     try {
@@ -6376,6 +6378,8 @@ function IntroTab({ customer, onUpdated }) {
         );
         setCancelIntroOpen(false);
         await load();
+        // The cancellation (and any refund) changes the student's payments too.
+        onUpdated?.();
       } else {
         toast.error(res.error || "Failed to cancel the intro.");
       }
@@ -6384,6 +6388,11 @@ function IntroTab({ customer, onUpdated }) {
     } finally {
       setCancellingIntro(false);
     }
+  }
+
+  function openCancelIntro(p, refundable) {
+    setIntroToCancel({ ...p, refundable: Math.max(0, Number(refundable) || 0) });
+    setCancelIntroOpen(true);
   }
 
   function openEditPurchase() {
@@ -6645,13 +6654,13 @@ function IntroTab({ customer, onUpdated }) {
                   Edit
                 </Button>
                 {/* A taken intro can't be cancelled; the backend refuses it too. */}
-                {!introConsumed && (
+                {!introConsumed && purchaseList.length <= 1 && (
                   <Button
                     type="button"
                     size="sm"
                     variant="outline"
                     className="h-8 gap-1.5 text-[11px] text-destructive hover:text-destructive"
-                    onClick={() => setCancelIntroOpen(true)}
+                    onClick={() => openCancelIntro(purchase, data?.refundable)}
                   >
                     <XCircle className="h-3 w-3" />
                     Cancel intro
@@ -6835,12 +6844,52 @@ function IntroTab({ customer, onUpdated }) {
             </div>
           )}
 
+          {/* More than one intro: list them all, so staff see which one they are cancelling. */}
+          {purchaseList.length > 1 && !editingPurchase && (
+            <div className="mt-4 border-t border-border pt-4">
+              <p className="text-[12px] font-semibold text-foreground mb-2">
+                All intro purchases ({purchaseList.length})
+              </p>
+              <ul className="space-y-2">
+                {purchaseList.map((p) => (
+                  <li
+                    key={p._id}
+                    className="flex items-center justify-between gap-3 rounded-lg border border-border px-3 py-2.5"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-[13px] font-medium text-foreground truncate">
+                        {p.description || "Trial Lesson"} · {formatIntroMoney(p.amount)}
+                      </p>
+                      <p className="text-[11px] text-muted-foreground">
+                        Paid {formatIntroDateTime(p.paidAt, studioTimezone)}
+                        {Number(p.refundable) === 0 ? " · Already refunded" : ""}
+                      </p>
+                    </div>
+                    {p.canCancel && hasPermission("settings", "Billings", "write") && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="h-8 gap-1.5 text-[11px] text-destructive hover:text-destructive shrink-0"
+                        aria-label={`Cancel ${p.description || "intro"} paid ${formatIntroDateTime(p.paidAt, studioTimezone)}`}
+                        onClick={() => openCancelIntro(p, p.refundable)}
+                      >
+                        <XCircle className="h-3 w-3" />
+                        Cancel intro
+                      </Button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
           <CancelRefundDialog
             open={cancelIntroOpen}
             onClose={() => !cancellingIntro && setCancelIntroOpen(false)}
             title="Cancel Intro"
-            itemName={purchase?.description || "this intro"}
-            maxRefundable={Math.max(0, Number(data?.refundable) || 0)}
+            itemName={introToCancel?.description || "this intro"}
+            maxRefundable={introToCancel?.refundable || 0}
             submitting={cancellingIntro}
             onConfirm={handleCancelIntro}
           />
