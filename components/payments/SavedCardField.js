@@ -12,12 +12,12 @@ const ENTER_MANUALLY = '__manual__'
 
 /**
  * Card picker shown when `method === "saved_card"`. Lists the cards this customer
- * saved by tapping on a Stripe reader; the parent reads the chosen one back out via
+ * saved by tapping on a card reader (Stripe or Square); the parent reads the chosen one back out via
  * `onCardChange` and sends it as `cardToken` to POST /api/payment.
  *
  * A card gets here either by being used on the reader once, or by staff typing it in
  * while on the phone with the customer ("Enter card manually" → ManualCardEntry, which
- * saves it to the customer through Stripe). A manually entered card is picked as soon as
+ * saves it to the customer). A manually entered card is picked as soon as
  * it is saved and is charged exactly like any other saved card.
  *
  * When staff pick the "Manual card" tile in PaymentMethodPicker, the form's method is
@@ -92,7 +92,7 @@ export default function SavedCardField({
 
   if (method !== 'saved_card') return null
 
-  // A newly saved card goes to the top (Stripe lists newest first) and is selected, so the
+  // A newly saved card goes to the top (they are listed newest first) and is selected, so the
   // form charges the card staff just typed rather than an older one.
   const handleSaved = (card) => {
     setCards((prev) => [card, ...(prev || []).filter((c) => c.id !== card.id)])
@@ -135,7 +135,7 @@ export default function SavedCardField({
       <div className="space-y-1.5">
         <p className={note}>
           No saved cards for this customer yet. Enter the card they give you over the phone,
-          or take one payment on a Stripe reader to save it.
+          or take one payment on a card reader to save it.
         </p>
         <ManualCardEntry locationID={resolved} customerID={customerID} onSaved={handleSaved} />
       </div>

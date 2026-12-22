@@ -108,7 +108,7 @@ describe('Pay Installment: Share Link', () => {
     render(<PayInstallmentDialog open onClose={() => {}} plan={plan} installmentIndex={1} billingType="flexible" locationID="loc1" onSuccess={() => {}} />)
     const link = screen.getByRole('button', { name: 'Share Link' })
     expect(link).toBeDisabled()
-    expect(screen.getAllByText(/Connect Stripe or Clover in Settings → Integrations to send payment links/).length).toBeGreaterThan(0)
+    expect(screen.getAllByText(/Connect Stripe, Clover or Square in Settings → Integrations to send payment links/).length).toBeGreaterThan(0)
     fireEvent.click(link)
     expect(screen.queryByRole('button', { name: 'Send link' })).toBeNull()
   })

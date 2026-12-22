@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import api from "@/lib/api";
 import { formatDate } from "@/lib/utils";
 import { useCardProcessor } from "@/app/settings/payments/useCardProcessor";
+import { isFullProcessor } from "@/lib/paymentMethods";
 import {
   openCheckoutTab,
   navigateCheckoutTab,
@@ -87,8 +88,8 @@ export default function PaymentDueCard({
   const cloverNotConnected = paymentFields.method === "card" && !cloverReady;
   // ACH is a Stripe-only hosted checkout — Clover has no ACH product, so being
   // "ready" on Clover alone doesn't make this payable.
-  const payWithACH = paymentFields.method === "ach" && provider === "stripe";
-  const achNotAvailable = paymentFields.method === "ach" && provider !== "stripe";
+  const payWithACH = paymentFields.method === "ach" && isFullProcessor(provider);
+  const achNotAvailable = paymentFields.method === "ach" && !isFullProcessor(provider);
   const payWithTerminal = paymentFields.method === "terminal";
   const terminalNotSelected = payWithTerminal && !deviceID;
   const payWithSavedCard = paymentFields.method === "saved_card";
@@ -160,7 +161,7 @@ export default function PaymentDueCard({
         // looking for a tap that never comes.
         toast.success(
           payWithSavedCard
-            ? "Card charged — confirming with Stripe."
+            ? "Card charged — confirming."
             : "Charge sent to the reader — waiting for the card.",
         );
       } else {

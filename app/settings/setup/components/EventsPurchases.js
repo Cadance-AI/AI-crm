@@ -41,6 +41,7 @@ const PURCHASE_PAY_METHODS = [...PAYMENT_METHODS_WITH_SAVED_CARD, SHARE_LINK_MET
 // A plan's card/ACH charge takes the whole installment, so only these can share one with the wallet.
 const PLAN_SHORTFALL_METHODS = SHORTFALL_METHODS_WITH_TERMINAL.filter((m) => ['cash', 'cheque', 'terminal'].includes(m.value))
 import { useCardProcessor } from '@/app/settings/payments/useCardProcessor'
+import { isFullProcessor } from '@/lib/paymentMethods'
 
 const money = (n) => `$${Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 
@@ -862,7 +863,7 @@ export function CreateEventPurchaseDialog({ open, onClose, onCreated, initialCus
     const lineItems = items.filter((li) => (li.name || '').trim())
     if (lineItems.length === 0) { toast.error('Add at least one line item'); return }
     if (payable > 0 && collectsBySavedCard && !savedCardID) { toast.error('Select a saved card'); return }
-    if (payable > 0 && collectNow && achNotAvailable) { toast.error('ACH needs Stripe — connect it in Settings → Integrations.'); return }
+    if (payable > 0 && collectNow && achNotAvailable) { toast.error('ACH needs Stripe or Square — connect one in Settings → Integrations.'); return }
     if (payable > 0 && collectNow && terminalDeviceMissing) { toast.error('Select a terminal device'); return }
     setSaving(true)
     try {
@@ -903,7 +904,7 @@ export function CreateEventPurchaseDialog({ open, onClose, onCreated, initialCus
           })
           if (!payRes.success) toast.error('Purchase saved, but payment failed', { description: payRes.error })
           else if (payRes.data?.checkoutUrl) { window.open(payRes.data.checkoutUrl, '_blank', 'noopener'); toast.success(chargeMethod === 'ach' ? 'Bank transfer checkout opened in a new tab' : 'Card checkout opened in a new tab') }
-          else if (payRes.data?.pending && chargeMethod === 'saved_card') toast.success('Events & products created — card charged, confirming with Stripe')
+          else if (payRes.data?.pending && chargeMethod === 'saved_card') toast.success('Events & products created — card charged, confirming')
           else if (payRes.data?.pending && chargeMethod === 'terminal') toast.success('Charge sent to the reader — waiting for the card.')
           else toast.success('Events & products created and paid')
         } else {
@@ -954,10 +955,10 @@ export function CreateEventPurchaseDialog({ open, onClose, onCreated, initialCus
   // loaded customer list for the location the saved-card lookup needs.
   const chargeLocation =
     customer?.locationID ?? customers.find((c) => String(c._id) === String(customer?._id))?.locationID
-  // ACH is Stripe-only hosted checkout — Clover has no ACH product, same guard as
+  // ACH needs Stripe or Square — Clover has no ACH product, same guard as
   // every other payment form (PaymentDueCard, NewEnrollmentPackageInline, …).
   const { provider: cardProvider } = useCardProcessor(chargeLocation)
-  const achNotAvailable = chargeMethod === 'ach' && cardProvider !== 'stripe'
+  const achNotAvailable = chargeMethod === 'ach' && !isFullProcessor(cardProvider)
   const collectsBySavedCard = chargeMethod === 'saved_card' && collectNow
   const savedCardMissing = collectsBySavedCard && !savedCardID
   const terminalDeviceMissing = chargeMethod === 'terminal' && collectNow && !deviceID
@@ -1162,7 +1163,7 @@ export function CreateEventPurchaseDialog({ open, onClose, onCreated, initialCus
                   )}
                   {achNotAvailable && (
                     <p className="text-[12px] text-muted-foreground">
-                      ACH needs Stripe — connect it in Settings → Integrations.
+                      ACH needs Stripe or Square — connect one in Settings → Integrations.
                     </p>
                   )}
                   <TerminalDeviceField

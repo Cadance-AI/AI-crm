@@ -52,6 +52,6 @@ describe('PaymentDueCard payment link', () => {
     render(<PaymentDueCard itemName="Silver" amountDue={713} customerID="c1" locationID="loc1" paymentType="package_purchase" paymentTarget={{ enrollmentID: 'e1' }} sendLinkTarget={target} onSuccess={() => {}} />)
     fireEvent.click(screen.getByRole('button', { name: 'Pay Now' }))
     expect(screen.getByRole('button', { name: 'Share Link' })).toBeDisabled()
-    expect(screen.getByText(/Connect Stripe or Clover in Settings → Integrations to send payment links/)).toBeTruthy()
+    expect(screen.getByText(/Connect Stripe, Clover or Square in Settings → Integrations to send payment links/)).toBeTruthy()
   })
 })

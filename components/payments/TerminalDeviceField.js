@@ -12,13 +12,13 @@ export function terminalTipPayload() {
 }
 
 /**
- * Device picker shown when `method === "terminal"`. Lists Clover devices; if the
- * location has none it falls back to registered Stripe Terminal readers. The
- * parent reads `deviceID` back out via `onDeviceChange` (a document id in both
- * cases — the backend resolves it and dispatches to the right processor).
+ * Device picker shown when `method === "terminal"`. A Square studio gets its Square
+ * Terminals. Otherwise it lists Clover devices, falling back to registered Stripe
+ * Terminal readers. The parent reads `deviceID` back out via `onDeviceChange` (a
+ * document id in every case — the backend resolves it and dispatches to the right processor).
  *
  * The reader runs its own tip screen (configured on the device); whatever the customer
- * taps arrives on the PaymentIntent and is booked as its own Tip record at settlement.
+ * taps arrives with the payment and is booked as its own Tip record at settlement.
  */
 export default function TerminalDeviceField({
   method,
@@ -29,45 +29,40 @@ export default function TerminalDeviceField({
 }) {
   const { devices, loading } = useCloverDevices(locationID)
   const resolved = resolveLocationID(locationID)
-  const [stripeReaders, setStripeReaders] = useState(null)
-  // Square has no card readers yet: the backend refuses a terminal charge for it, so say
-  // so here instead of listing a Clover device that would not be charged.
-  const { provider } = useCardProcessor(method === 'terminal' ? locationID : null)
-  const squareLocation = provider === 'square'
+  const [readers, setReaders] = useState(null)
+  const { provider, loading: providerLoading } = useCardProcessor(method === 'terminal' ? locationID : null)
+  const onSquare = provider === 'square'
 
   useEffect(() => {
-    if (method !== 'terminal' || !resolved || (devices && devices.length > 0)) { setStripeReaders(null); return }
+    if (method !== 'terminal' || !resolved || providerLoading || (!onSquare && devices?.length > 0)) { setReaders(null); return }
     let cancelled = false
-    api.get(`/api/payments/stripe/readers?locationID=${encodeURIComponent(resolved)}`).then((res) => {
-      if (!cancelled) setStripeReaders(res.success && Array.isArray(res.data) ? res.data : [])
+    api.get(`/api/payments/${onSquare ? 'square' : 'stripe'}/readers?locationID=${encodeURIComponent(resolved)}`).then((res) => {
+      if (!cancelled) setReaders(res.success && Array.isArray(res.data) ? res.data : [])
     })
     return () => { cancelled = true }
-  }, [method, resolved, devices])
+  }, [method, resolved, devices, onSquare, providerLoading])
 
-  const options = devices.length > 0
+  const options = !onSquare && devices.length > 0
     ? devices.map((d) => ({ id: d._id, label: d.name || d.deviceId }))
-    : (stripeReaders || []).map((r) => ({ id: r._id, label: r.label || r.readerId }))
+    : (readers || []).map((r) => ({ id: r._id, label: r.label || r.readerId }))
 
   // One terminal is not a choice — preselect it so staff are not made to pick the only
   // option. Runs only while nothing is chosen, so it never overrides a selection.
   useEffect(() => {
-    if (method === 'terminal' && !squareLocation && options.length === 1 && !deviceID) onDeviceChange(options[0].id)
-  }, [method, squareLocation, options, deviceID, onDeviceChange])
+    if (method === 'terminal' && options.length === 1 && !deviceID) onDeviceChange(options[0].id)
+  }, [method, options, deviceID, onDeviceChange])
 
   if (method !== 'terminal') return null
 
   const note = className ?? 'text-[11px] text-muted-foreground'
 
   if (!resolved) return <p className={note}>No location on this customer — a terminal payment needs one.</p>
-  if (squareLocation) {
-    return <p className={note}>Card readers aren&apos;t available with Square yet. Use Share Link to send a payment link instead.</p>
-  }
   if (loading) return <p className={note}>Loading terminals…</p>
 
   if (options.length === 0) {
     return (
       <p className={note}>
-        {stripeReaders === null ? 'Loading terminals…' : 'No terminals paired for this location. Pair one in Settings → Integrations.'}
+        {readers === null ? 'Loading terminals…' : 'No terminals paired for this location. Pair one in Settings → Integrations.'}
       </p>
     )
   }

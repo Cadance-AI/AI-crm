@@ -93,7 +93,7 @@ describe('AssignMembershipForm: terminal', () => {
     expect(body.billing.customInstallments[0].amount).toBe(199)
   })
 
-  it('is not offered when the studio is not on Stripe', async () => {
+  it('is not offered when the studio takes cards on Clover', async () => {
     state.provider = 'clover'
     await pickMembership()
     await screen.findByRole('button', { name: 'Cash' })

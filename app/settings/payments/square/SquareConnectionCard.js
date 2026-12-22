@@ -11,8 +11,7 @@ import { useSquareConnection } from './useSquareConnection'
 
 /**
  * Connect a studio location to its Square seller account and choose which Square
- * location it takes payments at. Square takes card payments by payment link; readers,
- * saved cards and ACH are not available on Square yet.
+ * location it takes payments at. Terminals are paired in SquareReaderManager.
  */
 export default function SquareConnectionCard({ locationID }) {
   const {
@@ -86,7 +85,7 @@ export default function SquareConnectionCard({ locationID }) {
         <div>
           <h3 className="text-base font-semibold text-foreground">Square</h3>
           <p className="mt-1 text-sm text-muted-foreground">
-            Accept card payments into this studio&apos;s own Square account by payment link. Card readers, saved cards and ACH aren&apos;t available on Square yet.
+            Accept payments into this studio&apos;s own Square account: Square Terminal, saved cards, cards taken over the phone, bank payments and payment links.
           </p>
         </div>
         {status === 'connected' && (

@@ -205,7 +205,7 @@ const refIdOf = (ref) => ref?._id ?? ref ?? null;
 // nothing goes back to the card; Cash or Card returns card-taken money to that card.
 const REFUND_DESTINATIONS = [
   { value: "wallet", label: "Wallet (store credit)", hint: "Added to the customer's wallet to spend on a future purchase. Nothing goes back to their card." },
-  { value: "cash", label: "Cash", hint: "Cash handed back. A Stripe or Clover payment still goes back to the card." },
+  { value: "cash", label: "Cash", hint: "Cash handed back. A card payment still goes back to the card." },
   { value: "card", label: "Card", hint: "Goes back to the card the customer paid with." },
 ];
 
@@ -1613,15 +1613,15 @@ function PaymentTimeline({ customerID, enrollmentID, payments: preloadedPayments
     const res = await api.post(`/api/payment/${p._id}/sync`);
     setSyncingId(null);
     if (!res.success) {
-      toast.error(res.error || "Couldn't check Stripe status.");
+      toast.error(res.error || "Couldn't check this payment's status.");
       return;
     }
     if (res.data?.status === "approved") {
-      toast.success("Payment confirmed — it had already gone through on Stripe.");
+      toast.success("Payment confirmed — it had already gone through.");
     } else if (res.data?.status === "declined") {
-      toast.error("Stripe shows this payment failed or was cancelled.");
+      toast.error("This payment failed or was cancelled.");
     } else {
-      toast.success("Stripe still shows this as processing — try again shortly.");
+      toast.success("This payment is still processing — try again shortly.");
     }
     load(true);
   }
@@ -1642,7 +1642,7 @@ function PaymentTimeline({ customerID, enrollmentID, payments: preloadedPayments
     }
     if (res.data?.status === "completed") toast.success("The customer had already paid — payment recorded.");
     else if (res.data?.status === "cancelled") toast.success("Charge cancelled.");
-    else toast.success("Stripe still shows this charge in progress — try again shortly.");
+    else toast.success("The reader still shows this charge in progress — try again shortly.");
     load(true);
   }
 
@@ -6061,6 +6061,16 @@ function PaymentsTab({ customerID }) {
                         >
                           {p.status}
                         </span>
+                        {/* Square refunds settle asynchronously and can fail after the fact. */}
+                        {p.refundIssue ? (
+                          <p className="mt-1 max-w-[260px] text-[11px] font-medium text-rose-600 dark:text-rose-400">
+                            {p.refundIssue}
+                          </p>
+                        ) : p.type === "refund" && p.squareRefunds?.some((leg) => leg.status === "PENDING") ? (
+                          <p className="mt-1 text-[11px] text-muted-foreground">
+                            Card refund processing at Square
+                          </p>
+                        ) : null}
                       </td>
                       <td className="px-4 py-3 whitespace-nowrap">
                         {canRefund ? (
@@ -8434,7 +8444,7 @@ function OverviewSection({
       icon: p.type === "refund" ? RotateCcw : Receipt,
       title:
         p.type === "refund"
-          ? `Refund issued · ${money(p.amount)}`
+          ? `Refund ${p.status === "failed" ? "failed" : "issued"} · ${money(p.amount)}`
           : `Payment received · ${money(p.amount)}`,
       sub: [p.method, p.enrollmentID?.package?.packageName]
         .filter(Boolean)

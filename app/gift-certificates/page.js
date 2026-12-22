@@ -105,8 +105,8 @@ function CertificateDetail({ certificate, canWrite, canVoid, onClose, onApply, o
             <div className="space-y-2 rounded-xl border border-destructive/30 bg-destructive/5 p-3">
               <p className="text-[12px] font-semibold text-destructive">Void this certificate?</p>
               <p className="text-[11px] text-destructive/90">It can no longer be used, and {money(certificate.amount)} is taken off your sales.{" "}
-                {refundMethod === certificate.payment.method && certificate.payment.stripePaymentIntentId
-                  ? certificate.payment.method === "ach" ? "The bank payment is refunded through Stripe now." : "The card is refunded through Stripe now."
+                {refundMethod === certificate.payment.method && (certificate.payment.stripePaymentIntentId || certificate.payment.squarePaymentId)
+                  ? certificate.payment.method === "ach" ? "The bank payment is refunded now." : "The card is refunded now."
                   : refundMethod === "wallet"
                     ? "It goes back to the wallet it was paid from now."
                     : "Return the money to the purchaser yourself."}</p>

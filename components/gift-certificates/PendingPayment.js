@@ -35,9 +35,9 @@ export default function PendingPayment({ certificate, onChange }) {
     setError("");
     const res = await api.post(`/api/gift-certificate/${certificate._id}/${action}`, {});
     setBusy("");
-    if (!res.success) return setError(res.error || "Couldn't reach Stripe.");
+    if (!res.success) return setError(res.error || "Couldn't check this payment.");
     if (res.data.certificate.status !== "pending_payment") onChange(res.data.certificate);
-    else setError("Stripe has not confirmed this payment yet.");
+    else setError("This payment has not been confirmed yet.");
   };
 
   return (
@@ -50,13 +50,13 @@ export default function PendingPayment({ certificate, onChange }) {
         {method === "terminal"
           ? "Ask the buyer to tap or insert their card on the reader."
           : method === "link"
-            ? `Sent to ${certificate.purchaser.name} by ${channel}. They pay by card or bank account through Stripe; this page doesn't need to stay open.`
+            ? `Sent to ${certificate.purchaser.name} by ${channel}. They pay by card or bank account; this page doesn't need to stay open.`
             : method === "saved_card"
-              ? "The saved card is being charged through Stripe."
+              ? "The saved card is being charged."
               : method === "ach"
-                ? "Complete it on the Stripe page that opened. Bank payments can take a few business days to clear."
-                : "Complete it on the Stripe page that opened. This updates by itself."}{" "}
-        The certificate is created once Stripe confirms.
+                ? "Complete it on the page that opened. Bank payments can take a few business days to clear."
+                : "Complete it on the page that opened. This updates by itself."}{" "}
+        The certificate is created once the payment is confirmed.
       </p>
       <div className="flex flex-wrap justify-center gap-2">
         {certificate.payment.checkoutUrl && (

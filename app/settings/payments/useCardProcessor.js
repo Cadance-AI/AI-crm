@@ -3,6 +3,7 @@
 import { useCloverConnection } from '@/app/settings/payments/clover/useCloverConnection'
 import { useStripeConnection } from '@/app/settings/payments/stripe/useStripeConnection'
 import { useSquareConnection } from '@/app/settings/payments/square/useSquareConnection'
+import { isFullProcessor } from '@/lib/paymentMethods'
 
 export const PROCESSOR_LABELS = { clover: 'Clover', stripe: 'Stripe', square: 'Square' }
 
@@ -25,10 +26,11 @@ export function pickProvider({ chosen, cloverReady, stripeReady, squareReady }) 
 
 /**
  * Whether this location can take a card payment through any processor, and which one
- * the backend will route to. Payment forms should gate the "card" option on `ready`.
+ * the backend will route to. Payment forms should gate the "card" option on `ready`, and
+ * ACH on isFullProcessor(provider).
  *
- * Square takes card payments by payment link only (no readers, saved cards or ACH yet),
- * so forms that gate those on `provider === 'stripe'` already exclude it.
+ * `onlineProvider` is who takes gift certificates and keeps saved cards: Stripe or Square,
+ * even at a studio whose cards otherwise go through Clover (backend getOnlineProvider).
  */
 export function useCardProcessor(locationID) {
   const clover = useCloverConnection(locationID)
@@ -47,8 +49,11 @@ export function useCardProcessor(locationID) {
 
   const refresh = () => Promise.all([clover.refresh?.(), stripe.refresh?.(), square.refresh?.()])
 
+  const onlineProvider = isFullProcessor(provider) ? provider : stripeReady ? 'stripe' : squareReady ? 'square' : null
+
   return {
     refresh,
+    onlineProvider,
     ready: cloverReady || stripeReady || squareReady,
     provider,
     cloverReady,

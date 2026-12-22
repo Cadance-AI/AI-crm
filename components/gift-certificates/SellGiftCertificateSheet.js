@@ -11,12 +11,12 @@ import PaymentMethodPicker from "@/components/payments/PaymentMethodPicker";
 import CheckNumberField from "@/components/payments/CheckNumberField";
 import SavedCardField from "@/components/payments/SavedCardField";
 import { SendLinkChannelPicker } from "@/components/payments/SendPaymentLinkMenu";
-import { useStripeConnection } from "@/app/settings/payments/stripe/useStripeConnection";
+import { useCardProcessor } from "@/app/settings/payments/useCardProcessor";
 import api from "@/lib/api";
 import { fetchWalletBalance } from "@/lib/wallet";
 import { nameWithMembers } from "@/lib/utils";
 import { openCheckoutTab, navigateCheckoutTab, closeCheckoutTab } from "@/lib/clover";
-import { GIFT_PAYMENT_METHODS, giftTotal, isPaidGift, isStripeMethod, lineTotal, money, needsPayer, sellableServices } from "@/lib/gift-certificates";
+import { GIFT_PAYMENT_METHODS, giftTotal, isPaidGift, isChargedMethod, lineTotal, money, needsPayer, sellableServices } from "@/lib/gift-certificates";
 import PendingPayment from "./PendingPayment";
 import GiftCertificateCard from "./GiftCertificateCard";
 
@@ -53,7 +53,7 @@ const submitLabel = (method, total) =>
     ach: "Open bank checkout",
     saved_card: `Charge saved card ${money(total)}`,
     wallet: `Pay ${money(total)} from wallet`,
-  })[method] || (isStripeMethod(method) ? `Charge ${money(total)}` : "Record payment & create certificate");
+  })[method] || (isChargedMethod(method) ? `Charge ${money(total)}` : "Record payment & create certificate");
 
 /**
  * The recipient's printed name. Suggests matching customers as you type, but any name can be
@@ -231,13 +231,15 @@ export default function SellGiftCertificateSheet({ open, onClose, onSold }) {
     loadServices();
   }, [open]);
 
+  // Every charged method goes through this studio's Stripe or Square account, and nothing else.
+  const { onlineProvider, loading: processorLoading } = useCardProcessor(form.locationID || undefined);
   // Nothing to pick until the studio is known: each studio has its own services and prices.
-  // The studio's Stripe card readers, for an in-person payment.
+  // The studio's card readers, for an in-person payment.
   useEffect(() => {
-    if (!open || form.method !== "terminal" || !form.locationID) return undefined;
+    if (!open || form.method !== "terminal" || !form.locationID || processorLoading) return undefined;
     let stale = false;
     setReaders(null);
-    api.get(`/api/payments/stripe/readers?locationID=${encodeURIComponent(form.locationID)}`).then((res) => {
+    api.get(`/api/payments/${onlineProvider === "square" ? "square" : "stripe"}/readers?locationID=${encodeURIComponent(form.locationID)}`).then((res) => {
       if (stale) return;
       const list = res.success && Array.isArray(res.data) ? res.data : [];
       setReaders(list);
@@ -246,24 +248,20 @@ export default function SellGiftCertificateSheet({ open, onClose, onSold }) {
     return () => {
       stale = true;
     };
-  }, [open, form.method, form.locationID]);
+  }, [open, form.method, form.locationID, onlineProvider, processorLoading]);
 
-  // Every charged method goes through this studio's Stripe account, and nothing else.
-  const stripe = useStripeConnection(form.locationID || undefined);
-  const stripeReady = stripe.status === "connected" && stripe.chargesEnabled;
-  const stripeLoading = stripe.status === "loading";
   const methods = useMemo(
     () =>
       GIFT_PAYMENT_METHODS.map((m) =>
-        isStripeMethod(m.value) && !stripeReady && !stripeLoading
-          ? { ...m, disabled: true, hint: "Needs Stripe. Connect it in Settings → Integrations." }
+        isChargedMethod(m.value) && !onlineProvider && !processorLoading
+          ? { ...m, disabled: true, hint: "Needs Stripe or Square. Connect one in Settings → Integrations." }
           : m,
       ),
-    [stripeReady, stripeLoading],
+    [onlineProvider, processorLoading],
   );
-  // Do not auto-switch Terminal → Cash while Stripe status loads. The old
+  // Do not auto-switch Terminal → Cash while the processor status loads. The old
   // fallback raced a stale "disconnected" (from an empty location) and left
-  // staff on Cash even after Stripe was ready. Terminal stays selected; Stripe
+  // staff on Cash even after it was ready. Terminal stays selected; charged
   // methods are greyed until connected, and submit already refuses a charge.
 
   // The paying customer's wallet, for a wallet sale.
@@ -344,7 +342,7 @@ export default function SellGiftCertificateSheet({ open, onClose, onSold }) {
     if (form.delivery === "email" && !/^\S+@\S+\.\S+$/.test(form.purchaserEmail.trim())) {
       return setError("Enter the purchaser's email, or choose Print.");
     }
-    if (isStripeMethod(form.method) && !stripeReady) return setError("This studio isn't connected to Stripe. Connect it in Settings → Integrations, or record it as cash or cheque.");
+    if (isChargedMethod(form.method) && !onlineProvider) return setError("This studio isn't connected to Stripe or Square. Connect one in Settings → Integrations, or record it as cash or cheque.");
     if (form.method === "terminal" && !form.readerID) return setError("Choose the card reader.");
     if (needsPayer(form.method) && !form.payer) return setError("Choose the customer who is paying.");
     if (form.method === "saved_card" && !form.savedCardID) return setError("Choose which saved card to charge.");
@@ -570,18 +568,18 @@ export default function SellGiftCertificateSheet({ open, onClose, onSold }) {
                     {readers.map((r) => <option key={r._id} value={r._id}>{r.label || r.readerId}</option>)}
                   </select>
                 ) : (
-                  <p className="mt-2 text-[11px] text-muted-foreground">No Stripe reader is paired for this studio. Pair one in Settings → Integrations.</p>
+                  <p className="mt-2 text-[11px] text-muted-foreground">No card reader is paired for this studio. Pair one in Settings → Integrations.</p>
                 )
               )}
               <p className="mt-1.5 text-[11px] text-muted-foreground">
                 {form.method === "link"
-                  ? "The purchaser pays by card or bank account on a Stripe page. The certificate is created once they pay."
+                  ? "The purchaser pays by card or bank account on a secure page. The certificate is created once they pay."
                   : form.method === "ach"
-                    ? "Paid from a US bank account on a Stripe page. Bank payments can take a few business days to clear; the certificate is created once they do."
+                    ? "Paid from a US bank account on a secure page. Bank payments can take a few business days to clear; the certificate is created once they do."
                     : form.method === "wallet"
                       ? "Taken from this customer's wallet credit."
-                      : isStripeMethod(form.method)
-                        ? "Charged through this studio's Stripe account."
+                      : isChargedMethod(form.method)
+                        ? "Charged through this studio's card processor."
                         : "This records money you have already taken."}
               </p>
             </div>

@@ -59,11 +59,6 @@ export default function ProcessorPicker({ locationID, onChanged }) {
           </button>
         ))}
       </div>
-      {provider === 'square' && (
-        <p className="mt-3 text-xs text-muted-foreground">
-          Square takes card payments by payment link. Card readers, saved cards and ACH stay on Stripe or Clover for now.
-        </p>
-      )}
     </div>
   )
 }

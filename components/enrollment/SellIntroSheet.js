@@ -11,6 +11,7 @@ import TerminalDeviceField, { terminalTipPayload } from '@/components/payments/T
 import SavedCardField from '@/components/payments/SavedCardField'
 import CheckNumberField from '@/components/payments/CheckNumberField'
 import { useCardProcessor } from '@/app/settings/payments/useCardProcessor'
+import { isFullProcessor } from '@/lib/paymentMethods'
 import LessonSlotPicker, { slotWallTimesToUtcRange } from '@/components/calendar/LessonSlotPicker'
 import { Button } from '@/components/ui/button'
 import { nameWithMembers } from '@/lib/utils'
@@ -440,12 +441,12 @@ export default function SellIntroSheet({ open, onClose, onSuccess }) {
     walletProblem ||
     (method === 'saved_card' && !walletCustomerID
       ? 'This lead has no saved card yet. Pick another payment method.'
-      : method === 'saved_card' && provider !== 'stripe'
-        ? 'Saved cards need Stripe.'
+      : method === 'saved_card' && !isFullProcessor(provider)
+        ? 'Saved cards need Stripe or Square.'
         : method === 'saved_card' && !savedCardID
           ? 'Choose which saved card to charge.'
-          : method === 'ach' && provider !== 'stripe'
-            ? 'ACH needs Stripe. Connect it in Settings → Integrations.'
+          : method === 'ach' && !isFullProcessor(provider)
+            ? 'ACH needs Stripe or Square. Connect one in Settings → Integrations.'
             : null)
 
   function handleClose() {
@@ -529,7 +530,7 @@ export default function SellIntroSheet({ open, onClose, onSuccess }) {
       else if (method === 'wallet') toast.success('Group class sold — paid from wallet.')
       else if (method === 'cheque') toast.success('Group class sold — cheque collected.')
       else if (method === 'ach') toast.success('Checkout opened — complete payment on the bank page.')
-      else if (method === 'saved_card') toast.success('Card charged — confirming with Stripe.')
+      else if (method === 'saved_card') toast.success('Card charged — confirming.')
       else if (method === 'card') toast.success('Checkout opened — complete payment on the card page.')
       else if (data.pending) toast.success('Charge sent to the reader — waiting for the card.')
       else toast.success('Group class sold — terminal payment collected.')
@@ -671,7 +672,7 @@ export default function SellIntroSheet({ open, onClose, onSuccess }) {
       else if (method === 'wallet') toast.success('Trial sold — paid from wallet.')
       else if (method === 'cheque') toast.success('Trial sold — cheque collected.')
       else if (method === 'ach') toast.success('Checkout opened — complete payment on the bank page.')
-      else if (method === 'saved_card') toast.success('Card charged — confirming with Stripe.')
+      else if (method === 'saved_card') toast.success('Card charged — confirming.')
       else if (method === 'card') toast.success('Checkout opened — complete payment on the card page.')
       else if (data.pending) toast.success('Charge sent to the reader — waiting for the card.')
       else toast.success('Trial sold — terminal payment collected.')

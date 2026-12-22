@@ -24,6 +24,7 @@ import api from "@/lib/api";
 import { formatDateTime } from "@/lib/utils";
 import { dateInputToISO, todayDateInput } from "@/lib/studioLocalDate";
 import { useCardProcessor } from "@/app/settings/payments/useCardProcessor";
+import { isFullProcessor } from "@/lib/paymentMethods";
 import { openCheckoutTab, navigateCheckoutTab, closeCheckoutTab, CHECKOUT_TOAST } from "@/lib/clover";
 import { PAYMENT_METHODS_WITH_SAVED_CARD } from "@/lib/paymentMethods";
 import PaymentMethodPicker from "@/components/payments/PaymentMethodPicker";
@@ -80,8 +81,8 @@ function AdjustWalletDialog({ open, mode, customerID, locationID, onClose, onSuc
 
   const payWithClover = isAddMoney && method === "card" && cloverReady;
   const cloverNotConnected = isAddMoney && method === "card" && !cloverReady;
-  const payWithACH = isAddMoney && method === "ach" && provider === "stripe";
-  const achNotAvailable = isAddMoney && method === "ach" && provider !== "stripe";
+  const payWithACH = isAddMoney && method === "ach" && isFullProcessor(provider);
+  const achNotAvailable = isAddMoney && method === "ach" && !isFullProcessor(provider);
   const payWithTerminal = isAddMoney && method === "terminal";
   const terminalNotSelected = payWithTerminal && !deviceID;
   const payWithSavedCard = isAddMoney && method === "saved_card";
@@ -134,7 +135,7 @@ function AdjustWalletDialog({ open, mode, customerID, locationID, onClose, onSuc
       } else if (res.success && res.data?.pending) {
         toast.success(
           payWithSavedCard
-            ? "Card charged — confirming with Stripe."
+            ? "Card charged — confirming."
             : "Charge sent to the reader — waiting for the card.",
         );
       } else if (res.success) {

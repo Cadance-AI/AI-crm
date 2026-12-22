@@ -12,6 +12,7 @@ import StripeReaderManager from '@/app/settings/payments/stripe/StripeReaderMana
 import { useCloverConnection, resolveLocationID } from '@/app/settings/payments/clover/useCloverConnection'
 import { useStripeConnection } from '@/app/settings/payments/stripe/useStripeConnection'
 import SquareConnectionCard from '@/app/settings/payments/square/SquareConnectionCard'
+import SquareReaderManager from '@/app/settings/payments/square/SquareReaderManager'
 import { useSquareConnection } from '@/app/settings/payments/square/useSquareConnection'
 import ProcessorPicker from '@/app/settings/payments/ProcessorPicker'
 
@@ -133,6 +134,7 @@ function IntegrationsContent() {
           {provider === 'square' && (
             <div className="space-y-4">
               <SquareConnectionCard locationID={resolved} />
+              <SquareReaderManager locationID={resolved} />
             </div>
           )}
         </>

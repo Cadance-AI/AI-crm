@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { useCardProcessor } from '@/app/settings/payments/useCardProcessor'
+import { isFullProcessor } from '@/lib/paymentMethods'
 import { openCheckoutTab, navigateCheckoutTab, closeCheckoutTab, CHECKOUT_TOAST } from '@/lib/clover'
 
 import { NO_DEVICE_PAYMENT_METHODS, PAYMENT_METHODS, SAVED_CARD_METHOD, SHARE_LINK_METHOD, SHORTFALL_METHODS } from '@/lib/paymentMethods'
@@ -68,12 +69,12 @@ export default function AssignMembershipForm({ customerID, locationID, onSuccess
   const [shortfallMethod, setShortfallMethod] = useState('terminal')
   const [walletAmount, setWalletAmount] = useState('')
   const { ready: cloverReady, provider, loading: processorLoading } = useCardProcessor(locationID)
-  // The reader is Stripe-only for memberships; the backend refuses it for other studios.
-  const readerAvailable = provider === 'stripe'
+  // The reader needs Stripe or Square for memberships; the backend refuses it for other studios.
+  const readerAvailable = isFullProcessor(provider)
   const paymentMethods = readerAvailable ? METHODS_WITH_READER : MEMBERSHIP_METHODS
   const oneTimeShortfallMethods = readerAvailable ? [...SHORTFALL_METHODS, TERMINAL_METHOD] : SHORTFALL_METHODS
   const planShortfallMethods = readerAvailable ? [...PLAN_SHORTFALL_METHODS, TERMINAL_METHOD] : PLAN_SHORTFALL_METHODS
-  // Terminal is only in the picker for Stripe studios — fall back so a non-Stripe
+  // Terminal is only in the picker for Stripe and Square studios — fall back so any other
   // location never lands on a method that isn't offered.
   useEffect(() => {
     if (processorLoading) return
@@ -341,7 +342,7 @@ export default function AssignMembershipForm({ customerID, locationID, onSuccess
             result.data?.terminalPayment
               ? 'Charge sent to the reader — waiting for the card'
               : result.data?.pending
-                ? 'Card charged — confirming with Stripe'
+                ? 'Card charged — confirming'
                 : 'Membership assigned',
           )
         }
@@ -633,7 +634,7 @@ export default function AssignMembershipForm({ customerID, locationID, onSuccess
 
       <div className="flex flex-col gap-1.5 pt-2">
         {cloverNotConnected && (
-          <p className="text-[11px] text-amber-600 text-right">Connect a card processor (Clover or Stripe) in Settings → Integrations to charge a card.</p>
+          <p className="text-[11px] text-amber-600 text-right">Connect a card processor (Clover, Stripe or Square) in Settings → Integrations to charge a card.</p>
         )}
         <div className="flex justify-end gap-2">
           {onCancel && <Button variant="outline" onClick={onCancel} disabled={submitting}>Cancel</Button>}

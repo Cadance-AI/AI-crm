@@ -72,8 +72,8 @@ function ChargeCard({ charge }) {
       toast.success('Charge cancelled.')
       settled(charge.id, 'cancelled')
     } else {
-      // Stripe still has it mid-processing: keep the card so staff can try again.
-      toast.info('Stripe still shows this charge in progress — try again shortly.')
+      // The processor still has it mid-processing: keep the card so staff can try again.
+      toast.info('The reader still shows this charge in progress — try again shortly.')
     }
   }
 

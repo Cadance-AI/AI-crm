@@ -162,12 +162,14 @@ export default function PayPage() {
     }
   }, [load])
 
-  const pay = useCallback(async () => {
+  // `method` is only sent for Square, whose card page can't also take a bank payment.
+  const pay = useCallback(async (method) => {
     setOpening(true)
     setError('')
     try {
       const res = await fetch(`${API_BASE}/api/pay/${encodeURIComponent(token)}/session`, {
         method: 'POST',
+        ...(method === 'ach' ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ method }) } : {}),
       })
       const body = await res.json()
 
@@ -380,7 +382,7 @@ export default function PayPage() {
 
         <button
           type="button"
-          onClick={pay}
+          onClick={() => pay()}
           disabled={opening}
           aria-busy={opening}
           style={{ backgroundColor: BRAND }}
@@ -396,11 +398,22 @@ export default function PayPage() {
           )}
         </button>
 
+        {request.provider === 'square' && (
+          <button
+            type="button"
+            onClick={() => pay('ach')}
+            disabled={opening}
+            className="mt-2.5 h-11 w-full rounded-xl border border-border text-[14px] font-medium text-foreground transition-colors hover:bg-muted/60 disabled:cursor-not-allowed disabled:opacity-70"
+          >
+            Pay from a bank account
+          </button>
+        )}
+
         <p className="mt-4 flex items-start gap-2 text-[12px] leading-relaxed text-muted-foreground">
           <Lock aria-hidden="true" className="mt-px h-3.5 w-3.5 shrink-0" />
           <span>
             You’ll be taken to {processor} to pay by{' '}
-            {request.provider === 'stripe' ? 'card or bank transfer' : 'card'}. {request.studioName} never
+            {['stripe', 'square'].includes(request.provider) ? 'card or bank transfer' : 'card'}. {request.studioName} never
             sees your payment details. This link works for 24 hours.
           </span>
         </p>
