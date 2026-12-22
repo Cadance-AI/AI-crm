@@ -12,6 +12,7 @@ import TipsTab from './components/TipsTab'
 import CadanceInvoicePreview from './components/CadanceInvoicePreview'
 import LocationBillingList from './components/LocationBillingList'
 import UsageByLocation, { AlertList } from './components/UsageByLocation'
+import CadanceInvoices from './components/CadanceInvoices'
 import { BouncedCheckFeeSettings } from './components/OverviewTab'
 import {
   CORE,
@@ -327,6 +328,7 @@ export default function BillingPage() {
               outboundSmsUsed={outboundSmsUsed ?? 0}
               callMinutesUsed={callMinutesUsed}
             />
+            <CadanceInvoices />
             <InvoicesTab payments={payments} loading={loadingBilling} />
           </div>
         )}
