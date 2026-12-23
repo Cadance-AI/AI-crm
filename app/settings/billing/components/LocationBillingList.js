@@ -27,6 +27,7 @@ function termLabel(term) {
   if (term.termStatus === 'cancel_at_period_end') return 'Ends at period end'
   if (term.termStatus === 'trial') return 'Trial'
   if (term.termStatus === 'ended') return 'Ended'
+  if (term.subscription === 'none') return 'Not billed'
   if (term.termStatus === 'active') return 'Active'
   return term.termStatus || '—'
 }
@@ -59,7 +60,11 @@ function LocationDetails({ term, used, usage, timeZone }) {
       <Detail label="City" value={[contact?.city, contact?.state].filter(Boolean).join(', ') || 'Not set'} />
       <Detail
         label="Current period"
-        value={`${formatTermDate(term.currentPeriodStart, timeZone)} – ${formatTermDate(term.currentPeriodEnd, timeZone)}`}
+        value={
+          term.subscription === 'none'
+            ? 'Not billed'
+            : `${formatTermDate(term.currentPeriodStart, timeZone)} – ${formatTermDate(term.currentPeriodEnd, timeZone)}`
+        }
       />
       <Detail label="Included SMS" value={includedSms(term)} />
       <Detail label="Messages sent" value={count(activity?.outboundMessages)} />
@@ -202,11 +207,15 @@ export default function LocationBillingList({
                   </td>
                   <td className="px-3 py-2.5 text-[#516f90]">
                     {termLabel(term)}
-                    <span className="block text-xs capitalize">{term.billingInterval || 'monthly'}</span>
+                    {term.subscription === 'none' ? null : (
+                      <span className="block text-xs capitalize">{term.billingInterval || 'monthly'}</span>
+                    )}
                   </td>
                   <td className="px-3 py-2.5 text-[#516f90]">{formatTermDate(term.startedAt, timeZone)}</td>
                   <td className="px-3 py-2.5 text-[#516f90]">
-                    {term.renewsAt
+                    {term.subscription === 'none'
+                      ? 'Not billed'
+                      : term.renewsAt
                       ? term.termStatus === 'trial'
                         ? `Trial ends ${formatTermDate(term.renewsAt, timeZone)}`
                         : formatTermDate(term.renewsAt, timeZone)

@@ -74,6 +74,33 @@ function DetailItem({ icon: Icon, label, value, info }) {
   )
 }
 
+function formFromStudio(studio) {
+  const subscription = studio.subscription || {}
+  return {
+    status: subscription.status || 'trial',
+    kiraEnabled: Boolean(subscription.kiraEnabled),
+    notes: subscription.notes || '',
+    trialEndsAt: subscription.trialEndsAt ? String(subscription.trialEndsAt).slice(0, 10) : '',
+    outboundSmsUsed: subscription.outboundSmsUsed == null ? '' : String(subscription.outboundSmsUsed),
+    callMinutesUsed: subscription.callMinutesUsed == null ? '' : String(subscription.callMinutesUsed),
+  }
+}
+
+/** Only edited fields are sent, so saving a note cannot undo a scheduled cancellation. */
+function changedFields(form, studio) {
+  const saved = formFromStudio(studio)
+  const toNumber = (value) => (value === '' ? null : Number(value))
+  const values = {
+    status: form.status,
+    kiraEnabled: form.kiraEnabled,
+    notes: form.notes,
+    trialEndsAt: form.trialEndsAt || null,
+    outboundSmsUsed: toNumber(form.outboundSmsUsed),
+    callMinutesUsed: toNumber(form.callMinutesUsed),
+  }
+  return Object.fromEntries(Object.entries(values).filter(([key]) => form[key] !== saved[key]))
+}
+
 export default function OwnerStudioDetailPage() {
   const { id } = useParams()
   const [studio, setStudio] = useState(null)
@@ -85,6 +112,7 @@ export default function OwnerStudioDetailPage() {
   const [locationError, setLocationError] = useState('')
   const [pendingLocationChange, setPendingLocationChange] = useState(null)
   const [confirmPlanSave, setConfirmPlanSave] = useState(false)
+  const [undoing, setUndoing] = useState(null)
 
   const changeLocationSubscription = async (locationID, subscription) => {
     setLocationSaving(String(locationID))
@@ -106,53 +134,40 @@ export default function OwnerStudioDetailPage() {
         return
       }
       setStudio(res.data)
-      setForm({
-        status: res.data.subscription?.status || 'trial',
-        kiraEnabled: Boolean(res.data.subscription?.kiraEnabled),
-        notes: res.data.subscription?.notes || '',
-        trialEndsAt: res.data.subscription?.trialEndsAt
-          ? String(res.data.subscription.trialEndsAt).slice(0, 10)
-          : '',
-        outboundSmsUsed:
-          res.data.subscription?.outboundSmsUsed == null
-            ? ''
-            : String(res.data.subscription.outboundSmsUsed),
-        callMinutesUsed:
-          res.data.subscription?.callMinutesUsed == null
-            ? ''
-            : String(res.data.subscription.callMinutesUsed),
-      })
+      setForm(formFromStudio(res.data))
     })
   }, [id])
 
   const requestSave = (e) => {
     e.preventDefault()
-    if (!form) return
+    if (!form || !studio) return
+    setError('')
+    setSavedMsg('')
+    if (Object.keys(changedFields(form, studio)).length === 0) {
+      setSavedMsg('There are no changes to save.')
+      return
+    }
     setConfirmPlanSave(true)
   }
 
-  const save = async () => {
-    if (!form) return
-    setConfirmPlanSave(false)
+  const patchPlan = async (changes, message) => {
     setSaving(true)
     setSavedMsg('')
     setError('')
-    const res = await ownerApi.patch(`/api/owner/studios/${id}`, {
-      status: form.status,
-      kiraEnabled: form.kiraEnabled,
-      notes: form.notes,
-      trialEndsAt: form.trialEndsAt || null,
-      outboundSmsUsed: form.outboundSmsUsed === '' ? null : Number(form.outboundSmsUsed),
-      callMinutesUsed: form.callMinutesUsed === '' ? null : Number(form.callMinutesUsed),
-    })
+    const res = await ownerApi.patch(`/api/owner/studios/${id}`, changes)
     setSaving(false)
+    setConfirmPlanSave(false)
+    setUndoing(null)
     if (!res.success) {
       setError(res.error || 'Save failed')
       return
     }
     setStudio(res.data)
-    setSavedMsg('Saved. The studio’s Account & Billing page will show this.')
+    setForm(formFromStudio(res.data))
+    setSavedMsg(message)
   }
+
+  const save = () => patchPlan(changedFields(form, studio), 'Saved. The studio’s Account & Billing page will show this.')
 
   if (error && !studio) return <p className="rounded-xl bg-destructive/10 px-4 py-3 text-sm text-destructive">{error}</p>
   if (!studio || !form) return <StudioDetailSkeleton />
@@ -178,6 +193,25 @@ export default function OwnerStudioDetailPage() {
     (studio.locationTerms || []).map((term) => [String(term.locationID), term]),
   )
   const organisationOnTrial = studio.subscription?.status === 'trial'
+  const hasBeenPaid = Boolean(studio.subscription?.paidStartedAt)
+  const scheduledEnds = [
+    studio.subscription?.cancelAtPeriodEnd && {
+      key: 'subscription',
+      text: `This subscription is canceled and ends on ${formatDate(studio.subscription.currentCycleEnd) || 'the renewal date'}.`,
+      action: 'Keep subscription',
+      title: 'Keep this subscription?',
+      description: 'The scheduled cancellation will be removed and the subscription will renew as normal.',
+      changes: { status: studio.subscription.status },
+    },
+    studio.subscription?.kiraCancelAtPeriodEnd && {
+      key: 'kira',
+      text: `Kira is turned off and ends on ${formatDate(studio.subscription.kiraRenewsAt) || 'the renewal date'}.`,
+      action: 'Keep Kira',
+      title: 'Keep Kira?',
+      description: 'The scheduled end will be removed and Kira will renew as normal.',
+      changes: { kiraEnabled: true },
+    },
+  ].filter(Boolean)
   const staffSummary =
     staff.total === 0
       ? '0 staff'
@@ -384,6 +418,22 @@ export default function OwnerStudioDetailPage() {
 
       <form onSubmit={requestSave} className={`space-y-4 ${ownerCardClass}`}>
         <SectionLabel>Plan controls</SectionLabel>
+        {scheduledEnds.map((item) => (
+          <div
+            key={item.key}
+            className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-[var(--studio-primary-light)] px-3 py-3 text-sm"
+          >
+            <span>{item.text}</span>
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => setUndoing(item)}
+              className="rounded-lg border border-border bg-background px-3 py-1.5 font-medium text-foreground disabled:opacity-60"
+            >
+              {item.action}
+            </button>
+          </div>
+        ))}
         <div className="grid gap-4 md:grid-cols-2">
           <Field
             label="Status"
@@ -395,7 +445,7 @@ export default function OwnerStudioDetailPage() {
               className={fieldClass}
             >
               {STATUSES.map((s) => (
-                <option key={s} value={s}>
+                <option key={s} value={s} disabled={s === 'trial' && hasBeenPaid}>
                   {s}
                 </option>
               ))}
@@ -510,6 +560,16 @@ export default function OwnerStudioDetailPage() {
           setPendingLocationChange(null)
         }}
         onCancel={() => setPendingLocationChange(null)}
+      />
+
+      <ConfirmDialog
+        open={Boolean(undoing)}
+        title={undoing?.title || ''}
+        description={undoing?.description || ''}
+        confirmLabel={undoing?.action || 'Confirm'}
+        busy={saving}
+        onConfirm={() => patchPlan(undoing.changes, 'The scheduled end was removed.')}
+        onCancel={() => setUndoing(null)}
       />
 
       <ConfirmDialog
