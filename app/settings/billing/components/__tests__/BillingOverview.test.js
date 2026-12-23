@@ -99,7 +99,7 @@ describe('BillingOverview', () => {
     expect(screen.getByText('Due during trial')).toBeTruthy()
     expect(screen.getByText('$399.00/mo')).toBeTruthy()
     expect(screen.getByText('Jan 5, 2027')).toBeTruthy()
-    expect(screen.getByText('Started Dec 22, 2026')).toBeTruthy()
+    expect(screen.getByText('Started').nextSibling.textContent).toBe('Dec 22, 2026')
     expect(screen.getByText('98')).toBeTruthy()
     expect(screen.getByText('0 of 15')).toBeTruthy()
     fireEvent.click(screen.getByText('View invoices'))
@@ -109,6 +109,9 @@ describe('BillingOverview', () => {
   it('does not show amounts while loading or after an error', () => {
     const { rerender } = render(<BillingOverview {...base} overview={overview} loading />)
     expect(screen.queryByText('Due during trial')).toBeNull()
+    expect(screen.getByRole('status', { name: 'Loading billing details' })).toBeTruthy()
+    expect(screen.getByRole('status', { name: 'Loading SMS usage' })).toBeTruthy()
+    expect(screen.queryByText('SMS Segments')).toBeNull()
     rerender(<BillingOverview {...base} overview={overview} error="Unable to load billing details" />)
     expect(screen.getByText('Unable to load billing details')).toBeTruthy()
     expect(screen.queryByText('Due during trial')).toBeNull()

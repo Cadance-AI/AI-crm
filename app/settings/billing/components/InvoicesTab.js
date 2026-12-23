@@ -1,7 +1,7 @@
 import { Receipt } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { formatDate, formatMoney } from './billingData'
-import LoadingSpinner from '@/components/shared/LoadingSpinner'
+import { TableSkeleton } from './BillingSkeletons'
 
 function paymentTypeBadge(type) {
   return {
@@ -21,14 +21,14 @@ function statusClass(status) {
 
 export default function InvoicesTab({ payments, loading }) {
   return (
-    <section className="rounded-2xl border border-border bg-card p-4 shadow-sm">
+    <section className="rounded-lg border border-[#e5e8eb] bg-white p-5 shadow-sm">
       <div className="flex items-center gap-2">
         <Receipt className="h-4 w-4 text-muted-foreground" />
-        <h2 className="text-sm font-semibold text-foreground">All Payments</h2>
+        <h2 className="text-lg font-semibold text-[#33475b]">Family payments</h2>
       </div>
 
       {loading ? (
-        <div className="flex items-center justify-center py-10"><LoadingSpinner /></div>
+        <TableSkeleton label="Loading payments" />
       ) : payments.length === 0 ? (
         <div className="mt-3 rounded-xl border border-dashed border-border bg-background p-6 text-sm text-muted-foreground">
           No payment records yet.

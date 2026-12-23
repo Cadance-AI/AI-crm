@@ -91,7 +91,7 @@ describe('UsageByLocation', () => {
 
   it('shows loading and error states', () => {
     const { rerender } = render(<UsageByLocation usage={null} loading />)
-    expect(screen.getByText('Loading usage…')).toBeTruthy()
+    expect(screen.getByRole('status', { name: 'Loading usage' })).toBeTruthy()
     rerender(<UsageByLocation usage={null} error="Unable to load billing usage" />)
     expect(screen.getByText('Unable to load billing usage')).toBeTruthy()
   })

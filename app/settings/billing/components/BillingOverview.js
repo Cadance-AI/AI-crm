@@ -7,6 +7,8 @@ import { formatBillingDate, usagePeriodText } from './overviewData'
 import LocationSubscriptionCards from './LocationSubscriptionCards'
 import UsageMeter from './UsageMeter'
 import { AlertList } from './UsageByLocation'
+import { daysLeft } from './usageDetails'
+import { Bone, CardSkeleton, FiguresSkeleton, InvoiceTotalSkeleton, LocationCardsSkeleton, MeterSkeleton } from './BillingSkeletons'
 
 const MAX_LOCATION_CARDS = 6
 const MAX_BARS = 5
@@ -16,44 +18,69 @@ const cardClass = 'min-w-0 rounded-lg border border-[#e5e8eb] bg-white p-5 shado
 const outlineButton =
   'h-9 rounded-full border border-[#cbd6e2] bg-white px-4 text-sm font-medium text-[#33475b] hover:bg-[#f5f8fa]'
 
-function Figure({ label, value, children }) {
+/** A headline value with aligned label and value rows below it. */
+function Figure({ label, value, rows, note }) {
   return (
-    <div>
-      <p className="text-sm text-[#516f90]">{label}</p>
-      <p className="mt-2 text-[28px] font-semibold leading-none text-[#33475b]">{value}</p>
-      <div className="mt-2 space-y-1 text-sm text-[#516f90]">{children}</div>
+    <div className="min-w-0">
+      <p className="text-sm font-medium text-[#516f90]">{label}</p>
+      <p className="mt-2 text-[28px] font-semibold leading-none tabular-nums text-[#33475b]">{value}</p>
+      <dl className="mt-4 divide-y divide-[#eaf0f6] border-t border-[#eaf0f6]">
+        {rows.map((row) => (
+          <div key={row.label} className="flex items-baseline justify-between gap-4 py-2 text-sm">
+            <dt className="shrink-0 text-[#516f90]">{row.label}</dt>
+            <dd className="min-w-0 text-right font-medium tabular-nums text-[#33475b]">{row.value}</dd>
+          </div>
+        ))}
+      </dl>
+      {note ? <p className="mt-1 text-xs text-[#516f90]">{note}</p> : null}
     </div>
   )
 }
 
+function SubscriptionFigure({ overview }) {
+  return (
+    <Figure
+      label="Your subscription"
+      value={<span className="capitalize">{overview.status}</span>}
+      rows={[
+        { label: 'Locations', value: overview.locations.length },
+        { label: 'Monthly total', value: overview.trial ? 'Free during trial' : formatMoney(overview.monthlyTotal, { cents: true }) },
+        { label: 'Per location', value: `Core ${formatMoney(CORE.pricePerLocation)} · Kira ${formatMoney(KIRA.pricePerLocation)}` },
+      ]}
+    />
+  )
+}
+
 function PaymentFigure({ overview }) {
-  if (overview.trial) {
+  const { trial, nextPayment, sms } = overview
+  const card = { label: 'Card on file', value: 'None, checkout is off' }
+  if (trial) {
     return (
-      <Figure label="Due during trial" value={formatMoney(0, { cents: true })}>
-        <p>
-          Estimated after trial:{' '}
-          <span className="font-medium text-[#33475b]">{formatMoney(overview.afterTrial, { cents: true })}/mo</span>
-        </p>
-        <p>Trial locations are not charged.</p>
-      </Figure>
+      <Figure
+        label="Due during trial"
+        value={formatMoney(0, { cents: true })}
+        rows={[
+          { label: 'After trial', value: `${formatMoney(overview.afterTrial, { cents: true })}/mo` },
+          { label: 'SMS overage', value: 'None in trial' },
+          card,
+        ]}
+      />
     )
   }
-  const { nextPayment, sms } = overview
   return (
-    <Figure label="Your next payment" value={formatMoney(nextPayment.amount, { cents: true })}>
-      {nextPayment.at ? (
-        <p>
-          For {nextPayment.locations} location{nextPayment.locations === 1 ? '' : 's'}.
-          {nextPayment.splitDates ? ' Other locations renew on later dates.' : ''}
-        </p>
-      ) : (
-        <p>No upcoming renewal.</p>
-      )}
-      {sms.overageAmount > 0 ? (
-        <p>SMS overage so far: {formatMoney(sms.overageAmount, { cents: true })}, billed after the usage cycle.</p>
-      ) : null}
-      <p>Checkout is off. No card on file.</p>
-    </Figure>
+    <Figure
+      label="Your next payment"
+      value={formatMoney(nextPayment.amount, { cents: true })}
+      rows={[
+        { label: 'Locations renewing', value: nextPayment.at ? nextPayment.locations : 'None' },
+        { label: 'SMS overage so far', value: formatMoney(sms.overageAmount, { cents: true }) },
+        card,
+      ]}
+      note={[
+        nextPayment.splitDates ? 'Other locations renew on later dates.' : '',
+        sms.overageAmount > 0 ? 'Overage is billed after the usage cycle.' : '',
+      ].filter(Boolean).join(' ')}
+    />
   )
 }
 
@@ -63,13 +90,19 @@ function DateFigure({ overview, subscription, usage }) {
   const label = trial ? 'Trial ends' : canceling ? 'Access ends' : 'Next renewal'
   const value = trial ? subscription.trialEndsAt : canceling ? subscription.currentCycleEnd : nextPayment.at
   return (
-    <Figure label={label} value={formatBillingDate(value, timeZone)}>
-      {trial ? <p>Started {formatBillingDate(subscription.trialStartedAt, timeZone)}</p> : null}
-      <p>Usage period: {usagePeriodText(usage?.cycle, timeZone)}</p>
-      {!trial && subscription.kiraCancelAtPeriodEnd ? (
-        <p>Kira stays on through {formatBillingDate(subscription.kiraRenewsAt, timeZone)}.</p>
-      ) : null}
-    </Figure>
+    <Figure
+      label={label}
+      value={formatBillingDate(value, timeZone)}
+      rows={[
+        trial
+          ? { label: 'Started', value: formatBillingDate(subscription.trialStartedAt, timeZone) }
+          : subscription.kiraCancelAtPeriodEnd
+            ? { label: 'Kira ends', value: formatBillingDate(subscription.kiraRenewsAt, timeZone) }
+            : { label: 'Kira add-on', value: overview.locations.some((location) => location.plan === 'core_kira') ? 'On' : 'Off' },
+        { label: 'Usage period', value: usagePeriodText(usage?.cycle, timeZone) },
+        { label: 'Days left', value: (usage?.cycle ? daysLeft(usage.cycle) : null) ?? '—' },
+      ]}
+    />
   )
 }
 
@@ -107,7 +140,7 @@ function InvoiceCard({ invoices, trial, onView }) {
         </button>
       </div>
       {invoices.loading ? (
-        <p className="mt-4 text-sm text-[#516f90]">Loading invoices…</p>
+        <InvoiceTotalSkeleton />
       ) : invoices.error ? (
         <p className="mt-4 rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{invoices.error}</p>
       ) : rows.length === 0 ? (
@@ -149,11 +182,20 @@ export default function BillingOverview({
     <>
       <section className={cardClass}>
         <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-md bg-primary text-sm font-semibold text-primary-foreground">
-              {(account.name || 'S').slice(0, 1).toUpperCase()}
+          <div className="flex min-w-0 items-center gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-primary text-sm font-semibold text-primary-foreground">
+              {loading ? null : (account.name || 'S').slice(0, 1).toUpperCase()}
             </div>
-            <h2 className="text-[22px] font-semibold capitalize leading-none text-[#33475b]">{account.name}</h2>
+            <div className="min-w-0">
+              {loading ? (
+                <Bone className="mb-1.5 h-5 w-44" />
+              ) : (
+                <h2 className="text-xl font-semibold capitalize leading-tight text-[#33475b]">{account.name}</h2>
+              )}
+              <p className="mt-0.5 break-words text-sm text-[#516f90]">
+                {[account.contact, account.email].filter(Boolean).join(' · ') || '—'}
+              </p>
+            </div>
           </div>
           <div className="flex flex-wrap gap-2">
             <button type="button" onClick={() => onNavigate('plans')} className={outlineButton}>
@@ -173,38 +215,28 @@ export default function BillingOverview({
           </div>
         </div>
 
-        <p className="mt-4 text-sm text-[#516f90]">
-          Signed in as: <span className="text-[#33475b]">{account.contact || '—'}</span>
-          {account.email ? <span className="text-[#33475b]"> · {account.email}</span> : null}
-        </p>
-
         {loading ? (
-          <p className="mt-6 text-sm text-[#516f90]">Loading billing details…</p>
+          <FiguresSkeleton />
         ) : error ? (
           <p className="mt-6 rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>
         ) : (
           <div className="mt-6 grid grid-cols-1 gap-8 lg:grid-cols-3">
-            <Figure label="Your subscription" value={<span className="capitalize">{overview.status}</span>}>
-              <p>
-                {overview.mix.length
-                  ? overview.mix.map((row) => `${row.value} ${row.name}`).join(' · ')
-                  : 'No locations'}
-              </p>
-              {!trial ? <p>Current monthly total: {formatMoney(overview.monthlyTotal, { cents: true })}</p> : null}
-              <p>
-                Core {formatMoney(CORE.pricePerLocation)}, Kira {formatMoney(KIRA.pricePerLocation)} per location / month
-              </p>
-            </Figure>
+            <SubscriptionFigure overview={overview} />
             <PaymentFigure overview={overview} />
             <DateFigure overview={overview} subscription={subscription} usage={usage} />
           </div>
         )}
-        <p className="mt-6 border-t border-[#eaf0f6] pt-3 text-xs text-[#516f90]">{familyPayments}</p>
+        <div className="mt-4 border-t border-[#eaf0f6] pt-4 text-sm text-[#516f90]">{familyPayments}</div>
       </section>
 
       <AlertList alerts={usage?.alerts} />
 
-      {usageError ? (
+      {loading ? (
+        <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+          <MeterSkeleton label="Loading SMS usage" />
+          <MeterSkeleton label="Loading call usage" />
+        </div>
+      ) : usageError ? (
         <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{usageError}</p>
       ) : usage ? (
         <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
@@ -248,7 +280,15 @@ export default function BillingOverview({
         </div>
       ) : null}
 
-      {!loading && !error ? (
+      {loading ? (
+        <>
+          <LocationCardsSkeleton />
+          <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+            <CardSkeleton label="Loading subscription mix" />
+            <CardSkeleton label="Loading invoice totals" />
+          </div>
+        </>
+      ) : !error ? (
         <>
           <LocationSubscriptionCards
             locations={locations}

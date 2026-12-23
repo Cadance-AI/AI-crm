@@ -113,7 +113,7 @@ describe('LocationBillingList', () => {
 
   it('shows loading, empty, and error states', () => {
     const { rerender } = render(<LocationBillingList loading />)
-    expect(screen.getByText('Loading locations…')).toBeTruthy()
+    expect(screen.getByRole('status', { name: 'Loading locations' })).toBeTruthy()
 
     rerender(<LocationBillingList terms={[]} />)
     expect(screen.getByText('No locations to show.')).toBeTruthy()

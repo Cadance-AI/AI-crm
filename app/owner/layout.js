@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
 import OwnerShell from './components/OwnerShell'
+import { OverviewSkeleton } from './components/Skeletons'
 import { isOwnerSignedIn } from '@/lib/ownerAuth'
 
 export default function OwnerLayout({ children }) {
@@ -26,8 +27,8 @@ export default function OwnerLayout({ children }) {
   if (isLogin) return children
   if (!ready) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#f5f8fa] text-sm text-[#516f90]">
-        Loading owner admin…
+      <div role="status" aria-label="Loading owner admin" className="min-h-screen bg-[#f5f8fa] p-6">
+        <OverviewSkeleton />
       </div>
     )
   }

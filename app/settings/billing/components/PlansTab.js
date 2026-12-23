@@ -1,6 +1,7 @@
 import { CheckCircle2 } from 'lucide-react'
 import { CORE, KIRA, formatMoney } from './billingData'
 import LocationSubscriptionCards from './LocationSubscriptionCards'
+import { Bone, LocationCardsSkeleton } from './BillingSkeletons'
 
 export default function PlansTab({
   kiraEnabled = false,
@@ -19,15 +20,15 @@ export default function PlansTab({
   return (
     <div className="space-y-4">
       <section className="rounded-lg border border-[#e5e8eb] bg-white p-5 shadow-sm">
-        <h2 className="text-[22px] font-semibold leading-none text-[#33475b]">Subscriptions</h2>
-        <p className="mt-2 text-sm text-[#516f90]">
+        <h2 className="text-lg font-semibold text-[#33475b]">Subscriptions</h2>
+        <p className="mt-1 text-sm text-[#516f90]">
           Cadance Billing V1: one Core subscription per location, plus an optional Kira add-on.
           Lesson and family payments stay on the student screens — not here.
         </p>
-        <p className="mt-3 text-sm text-[#33475b]">
+        {loading ? <Bone className="mt-3 h-5 w-96 max-w-full" /> : <p className="mt-3 text-sm text-[#33475b]">
           Priced for <span className="font-semibold">{locations}</span> location{locations === 1 ? '' : 's'} in this studio.
           Live card checkout is off — Talk to Sales for plan changes.
-        </p>
+        </p>}
       </section>
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
@@ -37,12 +38,14 @@ export default function PlansTab({
           monthlyTotal={CORE.pricePerLocation * coreCount}
           locations={coreCount}
           highlighted
+          loading={loading}
         />
         <PlanCard
           item={KIRA}
           badge={kiraEnabled || kiraCount > 0 && kiraLocations != null ? 'Add-on enabled' : 'Optional add-on'}
           monthlyTotal={KIRA.pricePerLocation * kiraCount}
           locations={kiraCount}
+          loading={loading}
           muted={!kiraEnabled && !(kiraLocations != null && kiraCount > 0)}
         />
       </div>
@@ -50,7 +53,7 @@ export default function PlansTab({
       {error ? (
         <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>
       ) : loading ? (
-        <p className="text-sm text-[#516f90]">Loading locations…</p>
+        <LocationCardsSkeleton />
       ) : (
         <LocationSubscriptionCards locations={locationSubscriptions} timeZone={timeZone} />
       )}
@@ -58,7 +61,7 @@ export default function PlansTab({
   )
 }
 
-function PlanCard({ item, badge, monthlyTotal, locations, highlighted, muted }) {
+function PlanCard({ item, badge, monthlyTotal, locations, highlighted, muted, loading }) {
   return (
     <section
       className={`rounded-lg border bg-white p-5 shadow-sm ${
@@ -67,7 +70,7 @@ function PlanCard({ item, badge, monthlyTotal, locations, highlighted, muted }) 
     >
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-wide text-[#516f90]">{badge}</p>
+          {loading ? <Bone className="h-4 w-28" /> : <p className="text-xs font-semibold uppercase tracking-wide text-[#516f90]">{badge}</p>}
           <h3 className="mt-1 text-[22px] font-semibold leading-none text-[#33475b]">{item.name}</h3>
         </div>
         <div className="text-right">
@@ -75,9 +78,9 @@ function PlanCard({ item, badge, monthlyTotal, locations, highlighted, muted }) 
             {formatMoney(item.pricePerLocation)}
             <span className="text-sm font-medium text-[#516f90]"> / location / mo</span>
           </p>
-          <p className="mt-1 text-xs text-[#516f90]">
+          {loading ? <Bone className="ml-auto mt-2 h-3 w-36" /> : <p className="mt-1 text-xs text-[#516f90]">
             {formatMoney(monthlyTotal)} / mo for {locations} location{locations === 1 ? '' : 's'}
-          </p>
+          </p>}
         </div>
       </div>
 

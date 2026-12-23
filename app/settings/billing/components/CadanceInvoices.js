@@ -5,6 +5,7 @@ import { Download, FileText } from 'lucide-react'
 import api, { getApiBaseUrl } from '@/lib/api'
 import { getToken } from '@/lib/auth'
 import { formatMoney } from './billingData'
+import { TableSkeleton } from './BillingSkeletons'
 
 const TYPE_LABELS = {
   subscription: 'Core subscription',
@@ -102,7 +103,7 @@ export default function CadanceInvoices() {
       {downloadError ? <p className="mt-3 rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{downloadError}</p> : null}
 
       {loading ? (
-        <p className="mt-4 text-sm text-[#516f90]">Loading invoices…</p>
+        <TableSkeleton label="Loading invoices" columns={7} />
       ) : error ? (
         <div className="mt-4 flex flex-wrap items-center gap-3">
           <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>

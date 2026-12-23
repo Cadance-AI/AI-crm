@@ -16,6 +16,7 @@ import BillingOverview from './components/BillingOverview'
 import { buildBillingOverview, usagePeriodText } from './components/overviewData'
 import { averageCall, daysLeft } from './components/usageDetails'
 import CadanceInvoices from './components/CadanceInvoices'
+import { Bone, CardSkeleton, MeterSkeleton } from './components/BillingSkeletons'
 import { BouncedCheckFeeSettings } from './components/OverviewTab'
 import {
   buildCadanceInvoicePreview,
@@ -209,9 +210,20 @@ export default function BillingPage() {
             error={billingError}
             usageError={usageError}
             familyPayments={
-              loadingBilling
-                ? 'Loading family payments…'
-                : `Family payments this month: ${formatMoney(totalCollected)}. Outstanding: ${formatMoney(outstanding)}.`
+              loadingBilling ? (
+                <Bone className="h-5 w-80 max-w-full" />
+              ) : (
+                <div className="flex flex-wrap gap-x-8 gap-y-1">
+                  <span>
+                    Family payments this month{' '}
+                    <span className="ml-1 font-medium text-[#33475b]">{formatMoney(totalCollected, { cents: true })}</span>
+                  </span>
+                  <span>
+                    Outstanding from families{' '}
+                    <span className="ml-1 font-medium text-[#33475b]">{formatMoney(outstanding, { cents: true })}</span>
+                  </span>
+                </div>
+              )
             }
             onNavigate={setActive}
           />
@@ -243,7 +255,7 @@ export default function BillingPage() {
         )}
         {active === 'sms' && (
           <div className="space-y-4">
-            <UsageMeter
+            {usageLoading ? <MeterSkeleton label="Loading SMS usage" /> : <UsageMeter
               title="SMS segments"
               used={outboundSmsUsed}
               limit={smsAllowance}
@@ -255,13 +267,13 @@ export default function BillingPage() {
                 { label: 'Days left', value: daysLeft(usage.cycle) ?? '—' },
               ] : []}
               note="Track all inbound and outbound segments (staff, workflows, agents). Only outbound draws from the shared allowance. Overage is $0.03 per outbound segment."
-            />
+            />}
             <UsageByLocation usage={usage} mode="sms" loading={usageLoading} error={usageError} />
           </div>
         )}
         {active === 'call-minutes' && (
           <div className="space-y-4">
-            <UsageMeter
+            {usageLoading ? <MeterSkeleton label="Loading call usage" /> : <UsageMeter
               title="Call minutes"
               used={callMinutesUsed}
               limit={null}
@@ -278,21 +290,21 @@ export default function BillingPage() {
                 { label: 'Usage period', value: usagePeriodText(usage.cycle, overview.timeZone) },
               ] : []}
               note="Track all connected inbound and outbound minutes by location — staff and AI. Shown on the account for visibility; $0 on the Cadance invoice."
-            />
+            />}
             <UsageByLocation usage={usage} mode="calls" loading={usageLoading} error={usageError} />
           </div>
         )}
 
         {active === 'transactions' && (
           <div className="space-y-4">
-            <CadanceInvoicePreview
+            {loadingBilling ? <CardSkeleton label="Loading invoice preview" className="h-56" /> : <CadanceInvoicePreview
               preview={invoicePreview.mixed ? invoicePreview : null}
               locationCount={locationCount}
               kiraEnabled={kiraEnabled}
               outboundSmsUsed={outboundSmsUsed ?? 0}
               callMinutesUsed={callMinutesUsed}
               trial={overview.trial}
-            />
+            />}
             <CadanceInvoices />
             <InvoicesTab payments={payments} loading={loadingBilling} />
           </div>

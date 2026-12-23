@@ -4,6 +4,7 @@ import { Fragment, useState } from 'react'
 import { ChevronDown, ChevronRight } from 'lucide-react'
 import { CORE, KIRA, formatMoney } from './billingData'
 import { activityFor, averageCall } from './usageDetails'
+import { Bone, StatsSkeleton, TableSkeleton } from './BillingSkeletons'
 
 function formatTermDate(value, timeZone) {
   if (!value) return '—'
@@ -134,7 +135,11 @@ export default function LocationBillingList({
         </div>
         <div className="text-right">
           <p className="text-sm text-[#516f90]">Organisation total</p>
-          <p className="text-[22px] font-semibold text-[#33475b]">{formatMoney(total, { cents: true })}</p>
+          {loading ? (
+            <Bone className="ml-auto mt-2 h-6 w-28" />
+          ) : (
+            <p className="text-[22px] font-semibold tabular-nums text-[#33475b]">{error ? '—' : formatMoney(total, { cents: true })}</p>
+          )}
         </div>
       </div>
 
@@ -163,7 +168,10 @@ export default function LocationBillingList({
       ) : null}
 
       {loading ? (
-        <p className="mt-4 text-sm text-[#516f90]">Loading locations…</p>
+        <div className="mt-4">
+          <StatsSkeleton />
+          <TableSkeleton label="Loading locations" columns={8} />
+        </div>
       ) : visible.length === 0 ? (
         <p className="mt-4 text-sm text-[#516f90]">No locations to show.</p>
       ) : (

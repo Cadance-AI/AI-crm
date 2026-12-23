@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { formatDate } from './billingData'
 import LoadingSpinner from '@/components/shared/LoadingSpinner'
+import { Bone } from './BillingSkeletons'
 import api from '@/lib/api'
 import { useToast } from '@/components/ui/toast'
 
@@ -42,13 +43,13 @@ export function BouncedCheckFeeSettings() {
   }
 
   return (
-    <section className="rounded-2xl border border-border bg-card p-4 shadow-sm">
-      <h2 className="text-sm font-semibold text-foreground">Bounced Cheque Fee</h2>
-      <p className="text-xs text-muted-foreground mt-0.5">
+    <section className="rounded-lg border border-[#e5e8eb] bg-white p-5 shadow-sm">
+      <h2 className="text-lg font-semibold text-[#33475b]">Bounced cheque fee</h2>
+      <p className="mt-1 text-sm text-[#516f90]">
         Added on top of the original amount when staff mark a cheque as bounced.
       </p>
       {loading ? (
-        <div className="mt-3"><LoadingSpinner /></div>
+        <div role="status" aria-label="Loading fee" className="mt-3 flex gap-2"><Bone className="h-9 w-32" /><Bone className="h-9 w-16" /></div>
       ) : (
         <div className="mt-3 flex items-center gap-2">
           <div className="relative w-32">

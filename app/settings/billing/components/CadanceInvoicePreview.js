@@ -23,8 +23,8 @@ export default function CadanceInvoicePreview({
     <section className="rounded-lg border border-[#e5e8eb] bg-white p-5 shadow-sm">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="text-[22px] font-semibold leading-none text-[#33475b]">{trial ? 'Estimated invoice after trial' : 'Cadance invoice'}</h2>
-          <p className="mt-2 text-sm text-[#516f90]">
+          <h2 className="text-lg font-semibold text-[#33475b]">{trial ? 'Estimated invoice after trial' : 'Cadance invoice'}</h2>
+          <p className="mt-1 text-sm text-[#516f90]">
             {trial ? 'Nothing is due during the trial. This is the estimated monthly price afterwards.' : 'What the studio invoice shows in V1.'} Voice minutes are tracked but never charged.
           </p>
         </div>

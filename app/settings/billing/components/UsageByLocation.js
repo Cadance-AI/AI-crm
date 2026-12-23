@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react'
 import DailyUsageChart from './DailyUsageChart'
 import { formatBillingDate } from './overviewData'
 import { activityFor, averageCall, dailyUsage, formatDuration, shareText } from './usageDetails'
+import { UsageSkeleton } from './BillingSkeletons'
 
 function number(value, digits = 0) {
   return Number(value || 0).toLocaleString(undefined, { maximumFractionDigits: digits })
@@ -42,7 +43,7 @@ export default function UsageByLocation({ usage, mode = 'sms', loading = false, 
     return list
   }, [usage])
 
-  if (loading) return <p className="text-sm text-[#516f90]">Loading usage…</p>
+  if (loading) return <UsageSkeleton />
   if (error) return <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>
   if (!usage) return null
 

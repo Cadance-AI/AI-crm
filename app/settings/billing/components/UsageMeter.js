@@ -20,7 +20,7 @@ export default function UsageMeter({
   return (
     <section className="rounded-lg border border-[#e5e8eb] bg-white p-5 shadow-sm">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-[22px] font-semibold leading-none text-[#33475b]">{title}</h2>
+        <h2 className="text-lg font-semibold text-[#33475b]">{title}</h2>
         <div className="flex flex-wrap items-center gap-2">
           {primaryLabel ? (
             <button
@@ -44,12 +44,14 @@ export default function UsageMeter({
         </div>
       </div>
 
-      {tier ? <p className="mt-5 text-sm text-[#33475b]">{tier}</p> : <div className="mt-5" />}
+      {tier ? <p className="mt-1 text-sm text-[#516f90]">{tier}</p> : null}
 
-      <div className="mt-3 flex items-end gap-3">
+      <div className="mt-4 flex items-end gap-3">
         <div className="min-w-0 flex-1">
-          <p className="text-sm text-[#33475b]">
-            {usedValue == null ? '—' : usedValue.toLocaleString()}
+          <p className="text-sm text-[#516f90]">
+            <span className="text-[22px] font-semibold leading-none tabular-nums text-[#33475b]">
+              {usedValue == null ? '—' : usedValue.toLocaleString()}
+            </span>
             {hasLimit ? ` of ${limit.toLocaleString()}` : ''}
             {unit ? ` ${unit}` : ''} used
           </p>
