@@ -776,37 +776,31 @@ export default function NewEnrollmentPackageInline({
               }
               className="h-9 w-full rounded-lg border border-border bg-background px-3 text-[12px]"
             />
-            <label htmlFor="enrollment-notes" className="block text-[12px] font-semibold text-foreground">
-              Notes (optional)
-            </label>
-            <textarea
-              id="enrollment-notes"
-              value={form.notes}
-              onChange={(e) => setForm((p) => ({ ...p, notes: e.target.value }))}
-              rows={3}
-              placeholder="Anything staff should know about this sale"
-              className="w-full resize-y rounded-lg border border-border bg-background px-3 py-2 text-[12px]"
-            />
           </div>
 
           {/* ── Services table ── */}
           <div className="space-y-2">
             {serviceOnly && (
-              <SearchableSelect
-                value=""
-                onChange={(v) => {
-                  const svc = catalogServices.find((s) => String(s._id) === String(v));
-                  if (svc) addService(svc);
-                }}
-                options={catalogServices
-                  .filter((s) => s.type !== "intro")
-                  .filter(
-                    (s) =>
-                      !form.services.some((fs) => fs.serviceCode && fs.serviceCode === s.serviceCode),
-                  )
-                  .map((s) => ({ value: String(s._id), label: s.serviceName || s.serviceCode }))}
-                placeholder="Select a service to add…"
-              />
+              <div className="space-y-2">
+                <label className="block text-[12px] font-semibold text-foreground">
+                  Service
+                </label>
+                <SearchableSelect
+                  value=""
+                  onChange={(v) => {
+                    const svc = catalogServices.find((s) => String(s._id) === String(v));
+                    if (svc) addService(svc);
+                  }}
+                  options={catalogServices
+                    .filter((s) => s.type !== "intro")
+                    .filter(
+                      (s) =>
+                        !form.services.some((fs) => fs.serviceCode && fs.serviceCode === s.serviceCode),
+                    )
+                    .map((s) => ({ value: String(s._id), label: s.serviceName || s.serviceCode }))}
+                  placeholder="Select a service to add…"
+                />
+              </div>
             )}
             <div className="overflow-x-auto rounded-lg border border-border">
               <table className="w-full text-[12px]">
@@ -984,6 +978,21 @@ export default function NewEnrollmentPackageInline({
                 onSelect={addService}
               />
             )}
+          </div>
+
+          {/* Notes sit below the services, directly above Billing Type, on both the Service and Packages tabs. */}
+          <div className="space-y-2">
+            <label htmlFor="enrollment-notes" className="block text-[12px] font-semibold text-foreground">
+              Notes (optional)
+            </label>
+            <textarea
+              id="enrollment-notes"
+              value={form.notes}
+              onChange={(e) => setForm((p) => ({ ...p, notes: e.target.value }))}
+              rows={3}
+              placeholder="Anything staff should know about this sale"
+              className="w-full resize-y rounded-lg border border-border bg-background px-3 py-2 text-[12px]"
+            />
           </div>
 
           {/* ── Billing type ── */}
