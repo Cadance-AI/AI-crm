@@ -100,6 +100,15 @@ describe('Saved Templates: expiry date', () => {
     expect(within(future).queryByText('Passed')).toBeNull()
   })
 
+  it('reloads the list when the refresh key changes', async () => {
+    const lists = () => api.get.mock.calls.filter(([url]) => url.startsWith('/api/purchase-template?')).length
+    const { rerender } = render(<SavedTemplatesTab refreshKey={0} />)
+    await screen.findByText('Future')
+    const before = lists()
+    rerender(<SavedTemplatesTab refreshKey={1} />)
+    await waitFor(() => expect(lists()).toBe(before + 1))
+  })
+
   it('loads the saved date and sends the new one', async () => {
     await openEdit('Future')
     expect(expiry()).toHaveValue('2099-03-15')
