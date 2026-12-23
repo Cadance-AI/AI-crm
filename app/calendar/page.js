@@ -21,6 +21,8 @@ import { cn, formatDate, roundSessions } from "@/lib/utils";
 import { toStudioLocalDate, formatStudioDate, formatStudioTime, studioNow } from "@/lib/studioLocalDate";
 import { describeBooking, escapeHtml } from "@/lib/booking-info";
 import { deriveEffectiveStatus } from "@/lib/eventStatus";
+import { droppedStartMins, minsToTimeInput, minsToTimeLabel } from "@/lib/calendar-drag";
+import { studioWallTimeToUtcISO } from "@/lib/studio-time";
 import { countLessons, isCountedEvent } from "@/lib/lesson-counts";
 import { attendingCount, attendingNames } from "@/lib/classAttendance";
 import { loadCalendarEvents } from "@/lib/calendar-events";
@@ -2150,12 +2152,12 @@ function isAssignableTutorKey(key) {
 }
 
 /**
- * Lessons that can be moved to another teacher by dragging: active private,
+ * Lessons that can be dragged to another teacher or time: active private,
  * intro and group-class sessions (a group move is confirmed and affects only that
  * session). To-dos (can have several assignees) and finished/cancelled lessons
  * are left alone.
  */
-function canReassignEventTeacher(event) {
+function canDragEvent(event) {
   const ep = event?.extendedProps || {};
   if (ep.isTodo) return false;
   const status = ep.effectiveStatus;
@@ -2177,16 +2179,16 @@ function TutorDayCalendar({
   onEventClick,
   onSlotClick,
   onColumnReorder,
-  onEventReassign,
+  onEventMove,
   customSlotMins = DEFAULT_SLOT_MINS,
   slotAlignMins = 0,
 }) {
   const slotRowHeightPx = TIME_SLOT_ROW_MIN_HEIGHT_PX;
-  // Dragging a lesson card onto another teacher's column reassigns its teacher.
-  const draggedEventRef = useRef(null); // { id, fromKey }
-  const [dropTutorKey, setDropTutorKey] = useState(null);
-  // A drop that needs confirming first (busy teacher and/or a group class).
-  const [pendingMove, setPendingMove] = useState(null); // { raw, tutor, isGroup, warnings }
+  // Dragging a lesson card changes its teacher (the column), its time (the row), or both.
+  const draggedEventRef = useRef(null); // { event, fromKey, grabY } — grabY is measured in the column
+  const [dropTarget, setDropTarget] = useState(null); // { key, startMins, durationMins, isNewTime }
+  const [pendingMove, setPendingMove] = useState(null); // the drop waiting to be confirmed
+  const [isMoving, setIsMoving] = useState(false);
   const gridPhaseMins =
     visibleGridPhaseMins != null ? visibleGridPhaseMins : slotAlignMins;
   const gridStartMins = firstSlotOnGridAtOrAfter(
@@ -2262,6 +2264,99 @@ function TutorDayCalendar({
   }, [dayAllDayEvents, effectiveTutors]);
 
   const weekEvents = useMemo(() => eventsInWeekOf(allEvents, focusDate), [allEvents, focusDate]);
+
+  /** Where the dragged lesson would land in this column, or null if it can't be dropped there. */
+  function dropTargetFor(e, tutor) {
+    const drag = draggedEventRef.current;
+    if (!drag) return null;
+    const isNewTeacher = drag.fromKey !== tutor.key;
+    if (isNewTeacher && !isAssignableTutorKey(tutor.key)) return null;
+    const from = getEventStartMinsSinceMidnight(drag.event);
+    const durationMins = getEventDurationMins(drag.event);
+    const startMins = droppedStartMins({
+      startMins: from,
+      durationMins,
+      // Measured inside the column, so scrolling the page mid-drag doesn't shift the time.
+      movedPx: e.clientY - e.currentTarget.getBoundingClientRect().top - drag.grabY,
+      rowHeightPx: slotRowHeightPx,
+      gridStartMins,
+      slotMins: customSlotMins,
+      slotsCount,
+    });
+    const isNewTime = startMins !== from;
+    return { key: tutor.key, startMins, durationMins, isNewTeacher, isNewTime };
+  }
+
+  function showDropTarget(next) {
+    setDropTarget((prev) =>
+      prev?.key === next?.key && prev?.startMins === next?.startMins ? prev : next,
+    );
+  }
+
+  /** What the confirmation dialog needs for a drop. Nothing is saved until it is confirmed. */
+  function buildPendingMove(event, fromKey, tutor, target) {
+    const raw = event.extendedProps?.raw;
+    const isGroup = raw?.type === "lesson";
+    const newStart = new Date(focusDate);
+    newStart.setHours(0, target.startMins, 0, 0);
+    const newEnd = new Date(newStart.getTime() + target.durationMins * 60000);
+    const teacherName = tutor.name || "This teacher";
+    // Overlap is allowed on the calendar (events stack), but booking over someone who is
+    // already busy should be a deliberate choice.
+    const clash = (byTutorTimed[tutor.key] || []).some(
+      (o) =>
+        String(o.id) !== String(event.id) &&
+        !isCancelledEventStatus(o.extendedProps?.effectiveStatus) &&
+        new Date(o.start) < newEnd &&
+        new Date(o.end) > newStart,
+    );
+    const warnings = [];
+    if (clash) warnings.push(`${teacherName} already has an appointment at that time.`);
+    // Real instants, because `now` is this browser's clock and the grid is the studio's.
+    const shiftMs = (target.startMins - getEventStartMinsSinceMidnight(event)) * 60000;
+    if (target.isNewTime && new Date(raw?.endDateTime).getTime() + shiftMs <= now.getTime()) {
+      warnings.push("That time has already passed, so the lesson will show as completed.");
+    }
+    if (isGroup) {
+      warnings.push(`The enrolled students are not notified of the ${target.isNewTime ? "change" : "teacher change"}.`);
+    } else if (target.isNewTime) {
+      warnings.push("The student is not notified of the new time.");
+    }
+
+    const names = event.extendedProps?.customerNames;
+    const label = (!isGroup && names?.length ? names.join(" & ") : raw?.title) || (isGroup ? "This class" : "This appointment");
+    const fromTeacher = effectiveTutors.find((t) => t.key === fromKey)?.name;
+    const fromTime = minsToTimeLabel(getEventStartMinsSinceMidnight(event));
+    const toTime = minsToTimeLabel(target.startMins);
+    const change = !target.isNewTeacher
+      ? `from ${fromTime} to ${toTime}${isAssignableTutorKey(tutor.key) ? ` with ${teacherName}` : ""}`
+      : target.isNewTime
+        ? `from ${fromTime}${fromTeacher ? ` with ${fromTeacher}` : ""} to ${toTime} with ${teacherName}`
+        : `from ${fromTeacher || "the current teacher"} to ${teacherName}, still at ${fromTime}`;
+    return {
+      raw,
+      isGroup,
+      warnings,
+      allowConflicts: clash,
+      description: `${label} will move ${change}.${raw?.recurrenceGroupID ? " Only this session moves. The rest of the series is unchanged." : ""}`,
+      tutor: target.isNewTeacher ? tutor : null,
+      time: target.isNewTime ? { date: formatLocalDateKey(focusDate), startMins: target.startMins } : null,
+    };
+  }
+
+  async function confirmMove() {
+    const move = pendingMove;
+    if (!move || isMoving) return;
+    setIsMoving(true);
+    const res = await onEventMove?.(move);
+    setIsMoving(false);
+    // The server also sees bookings this view doesn't, such as one at another studio.
+    if (res?.errorData?.needsConflictConfirm && !move.allowConflicts) {
+      setPendingMove({ ...move, allowConflicts: true, warnings: [res.error, ...move.warnings] });
+      return;
+    }
+    setPendingMove(null);
+  }
 
   const isToday = isSameDate(focusDate, now);
   const nowMinutes = now.getHours() * 60 + now.getMinutes();
@@ -2423,65 +2518,36 @@ function TutorDayCalendar({
                     ? "1px solid hsl(var(--border))"
                     : "none",
                 backgroundColor:
-                  dropTutorKey === tutor.key
+                  dropTarget?.key === tutor.key
                     ? `color-mix(in srgb, ${tutor.color} 22%, hsl(var(--background)))`
                     : `color-mix(in srgb, ${tutor.color} 9%, hsl(var(--background)))`,
                 boxShadow:
-                  dropTutorKey === tutor.key
+                  dropTarget?.key === tutor.key
                     ? `inset 0 0 0 2px ${tutor.color}`
                     : undefined,
               }}
               onDragOver={(e) => {
-                const drag = draggedEventRef.current;
-                if (!drag || drag.fromKey === tutor.key || !isAssignableTutorKey(tutor.key)) return;
+                const target = dropTargetFor(e, tutor);
+                if (!target) return;
                 e.preventDefault();
                 e.dataTransfer.dropEffect = "move";
-              }}
-              onDragEnter={(e) => {
-                const drag = draggedEventRef.current;
-                if (!drag || drag.fromKey === tutor.key || !isAssignableTutorKey(tutor.key)) return;
-                e.preventDefault();
-                setDropTutorKey(tutor.key);
+                showDropTarget(target);
               }}
               onDragLeave={(e) => {
                 if (!e.currentTarget.contains(e.relatedTarget)) {
-                  setDropTutorKey((k) => (k === tutor.key ? null : k));
+                  setDropTarget((prev) => (prev?.key === tutor.key ? null : prev));
                 }
               }}
               onDrop={(e) => {
                 const drag = draggedEventRef.current;
+                const target = dropTargetFor(e, tutor);
                 draggedEventRef.current = null;
-                setDropTutorKey(null);
-                if (!drag || drag.fromKey === tutor.key || !isAssignableTutorKey(tutor.key)) return;
+                setDropTarget(null);
+                if (!target) return;
                 e.preventDefault();
                 e.stopPropagation();
-                const moved = dayTimedEvents.find((ev) => String(ev.id) === String(drag.id));
-                if (!moved) return;
-                // Overlap is allowed on the calendar (events stack), but moving a lesson
-                // onto a teacher who is already busy then should be a deliberate choice.
-                const ms = (v) => new Date(v).getTime();
-                const clash = (byTutorTimed[tutor.key] || []).some(
-                  (o) =>
-                    !isCancelledEventStatus(o.extendedProps?.effectiveStatus) &&
-                    ms(o.start) < ms(moved.end) &&
-                    ms(o.end) > ms(moved.start),
-                );
-                // A group class has a roster (and is part of a series): students are not
-                // notified, and only this one session changes teacher.
-                const raw = moved.extendedProps?.raw;
-                const isGroup = raw?.type === "lesson";
-                const warnings = [];
-                if (clash) {
-                  warnings.push(`${tutor.name || "This teacher"} already has an appointment at that time.`);
-                }
-                if (isGroup) {
-                  warnings.push("The enrolled students are not notified of the teacher change.");
-                }
-                if (!warnings.length) {
-                  onEventReassign?.(raw, tutor);
-                  return;
-                }
-                setPendingMove({ raw, tutor, isGroup, warnings, clash });
+                if (!target.isNewTeacher && !target.isNewTime) return;
+                setPendingMove(buildPendingMove(drag.event, drag.fromKey, tutor, target));
               }}
               onClick={(e) => {
                 if (e.target.closest("[data-event]")) return;
@@ -2519,6 +2585,23 @@ function TutorDayCalendar({
                   />
                 );
               })}
+
+              {dropTarget?.key === tutor.key && (
+                <div
+                  data-drop-preview="true"
+                  className="pointer-events-none absolute inset-x-0.5 z-30 rounded-md border-2 border-dashed px-1.5 py-0.5"
+                  style={{
+                    top: gridPadTop + ((Math.max(dropTarget.startMins, gridStartMins) - gridStartMins) / customSlotMins) * slotRowHeightPx,
+                    height: Math.max(TIMED_EVENT_CARD_MIN_HEIGHT_PX, (dropTarget.durationMins / customSlotMins) * slotRowHeightPx),
+                    borderColor: tutor.color,
+                    backgroundColor: `color-mix(in srgb, ${tutor.color} 30%, transparent)`,
+                  }}
+                >
+                  <span className="rounded bg-card px-1.5 py-0.5 text-[11px] font-semibold text-foreground shadow-sm">
+                    {minsToTimeLabel(dropTarget.startMins)} – {minsToTimeLabel(dropTarget.startMins + dropTarget.durationMins)}
+                  </span>
+                </div>
+              )}
 
               {(byTutorTimed[tutor.key] || []).map((event) => {
                 const s = new Date(event.start);
@@ -2567,19 +2650,21 @@ function TutorDayCalendar({
                   <div
                     key={event.id}
                     data-event="true"
-                    draggable={!!onEventReassign && canReassignEventTeacher(event)}
+                    draggable={!!onEventMove && canDragEvent(event)}
                     onDragStart={(e) => {
-                      if (!onEventReassign || !canReassignEventTeacher(event)) {
+                      if (!onEventMove || !canDragEvent(event)) {
                         e.preventDefault();
                         return;
                       }
-                      draggedEventRef.current = { id: event.id, fromKey: tutor.key };
+                      const column = e.currentTarget.parentElement.getBoundingClientRect();
+                      draggedEventRef.current = { event, fromKey: tutor.key, grabY: e.clientY - column.top };
+                      hideEventTooltip();
                       e.dataTransfer.effectAllowed = "move";
                       e.dataTransfer.setData("text/plain", String(event.id));
                     }}
                     onDragEnd={() => {
                       draggedEventRef.current = null;
-                      setDropTutorKey(null);
+                      setDropTarget(null);
                     }}
                     onClick={(e) => {
                       e.stopPropagation();
@@ -2699,21 +2784,13 @@ function TutorDayCalendar({
       </div>
       <ConfirmDialog
         open={!!pendingMove}
-        title={pendingMove?.isGroup ? "Move this class to another teacher?" : "Move this appointment?"}
-        description={
-          pendingMove
-            ? `"${pendingMove.raw?.title || (pendingMove.isGroup ? "This class" : "This appointment")}" will move to ${pendingMove.tutor?.name || "the new teacher"}${pendingMove.isGroup ? " for this session only. The rest of the series is unchanged." : "."}`
-            : ""
-        }
+        title={pendingMove?.isGroup ? "Move this class?" : "Move this lesson?"}
+        description={pendingMove?.description || ""}
         warnings={pendingMove?.warnings || []}
-        confirmLabel="Move"
+        confirmLabel={isMoving ? "Moving…" : pendingMove?.allowConflicts ? "Move anyway" : "Move"}
+        busy={isMoving}
         onCancel={() => setPendingMove(null)}
-        onConfirm={() => {
-          const move = pendingMove;
-          setPendingMove(null);
-          // Confirming a clash warning books over it; the server asks otherwise.
-          if (move) onEventReassign?.(move.raw, move.tutor, move.clash);
-        }}
+        onConfirm={confirmMove}
       />
     </div>
   );
@@ -3676,23 +3753,32 @@ function CalendarPageInner() {
     setFirstLoadDone(true);
   }, [rangeStart, rangeEnd, placeEvents]);
 
-  // Drag a lesson onto another teacher's column: change only its teacher.
+  // Save a dragged lesson: its new teacher, its new time, or both. It keeps its length.
   // The server moves teacherID and the one-item teacherIDs together.
-  const handleEventReassign = useCallback(
-    async (raw, tutor, allowConflicts = false) => {
-      const id = raw?._id;
-      if (!id || !tutor?.key) return;
-      const res = await api.put(`/api/calendar/${id}`, {
-        teacherID: tutor.key,
-        ...(allowConflicts ? { allowConflicts: true } : {}),
-      });
+  const handleEventMove = useCallback(
+    async ({ raw, tutor, time, allowConflicts }) => {
+      const body = {};
+      if (tutor) body.teacherID = tutor.key;
+      if (time) {
+        // The grid shows the studio's clock, whatever timezone this browser is in.
+        const start = studioWallTimeToUtcISO(time.date, minsToTimeInput(time.startMins), studioTzRef.current);
+        const lengthMs = new Date(raw.endDateTime) - new Date(raw.startDateTime);
+        body.startDateTime = start;
+        body.endDateTime = new Date(new Date(start).getTime() + lengthMs).toISOString();
+      }
+      if (allowConflicts) body.allowConflicts = true;
+      const res = await api.put(`/api/calendar/${raw._id}`, body);
+      // The dialog asks about this one before trying again.
+      if (res.errorData?.needsConflictConfirm && !allowConflicts) return res;
       if (res.success) {
-        toast.success(`Moved to ${tutor.name || "new teacher"}`);
+        const to = [tutor?.name, time && minsToTimeLabel(time.startMins)].filter(Boolean).join(" at ");
+        toast.success(`Moved to ${to || "new teacher"}`);
       } else {
-        toast.error(res.error || "Couldn't change the teacher for this appointment.");
+        toast.error(res.error || "Couldn't move this appointment.");
       }
       // Refetch either way so the grid always shows what the server has.
       fetchCalendarEvents();
+      return res;
     },
     [fetchCalendarEvents],
   );
@@ -4221,7 +4307,7 @@ function CalendarPageInner() {
                       setInstructors((prev) => [...prev].sort(byOrder));
                       api.patch("/api/teacher/reorder", { order: orderedKeys });
                     }}
-                    onEventReassign={handleEventReassign}
+                    onEventMove={handleEventMove}
                     customSlotMins={customSlotMins}
                     slotAlignMins={snappedGridStartMins}
                   />
