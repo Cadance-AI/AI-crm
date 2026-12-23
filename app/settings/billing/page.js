@@ -211,9 +211,9 @@ export default function BillingPage() {
             usageError={usageError}
             familyPayments={
               loadingBilling ? (
-                <Bone className="h-5 w-80 max-w-full" />
+                <Bone className="mx-auto h-5 w-80 max-w-full" />
               ) : (
-                <div className="flex flex-wrap gap-x-8 gap-y-1">
+                <div className="flex flex-wrap justify-center gap-x-8 gap-y-1 text-center">
                   <span>
                     Family payments this month{' '}
                     <span className="ml-1 font-medium text-[#33475b]">{formatMoney(totalCollected, { cents: true })}</span>
