@@ -114,19 +114,52 @@ describe('booking several slots at once', () => {
     ])
   })
 
-  it('after a teacher clash, saving again never repeats the slot already booked', async () => {
-    let clash = true
-    server.answer = (time) =>
-      time === '18:00' && clash
-        ? { success: false, error: 'busy', errorData: { needsConflictConfirm: true, totalOccurrences: 1, conflicts: [{ startDateTime: '2030-03-04T18:00:00Z', endDateTime: '2030-03-04T19:00:00Z', conflictsWith: [] }] } }
-        : undefined
+  const clashAt = (clashTime) => (time) =>
+    time === clashTime
+      ? { success: false, error: 'busy', errorData: { needsConflictConfirm: true, totalOccurrences: 1, conflicts: [{ startDateTime: `2030-03-04T${clashTime}:00Z`, endDateTime: `2030-03-04T${clashTime.slice(0, 2)}:50:00Z`, conflictsWith: [] }] } }
+      : undefined
+
+  it('"Choose another time" replaces the clashing slot and never repeats the booked one', async () => {
+    server.answer = clashAt('18:00')
     const { onClose } = await openForm('6:00 PM')
     save()
     fireEvent.click(await screen.findByText('Choose another time', { selector: 'button' }))
-    clash = false
-    save()
+    fireEvent.click(await slot('7:00 PM'))
+    fireEvent.click(screen.getByText('Book Appointment', { selector: 'button' }))
     await waitFor(() => expect(onClose).toHaveBeenCalled())
-    expect(server.posts.map((p) => p.time)).toEqual(['17:00', '18:00', '18:00'])
+    expect(server.posts.map((p) => p.time)).toEqual(['17:00', '18:00', '19:00'])
+  })
+
+  it('picking a new time with the clash warning still open also replaces the clashing slot', async () => {
+    server.answer = clashAt('18:00')
+    const { onClose } = await openForm('6:00 PM')
+    save()
+    await screen.findByText('Choose another time', { selector: 'button' })
+    fireEvent.click(await slot('7:00 PM'))
+    expect(screen.queryByText('Book anyway', { selector: 'button' })).toBeNull()
+    fireEvent.click(screen.getByText('Book Appointment', { selector: 'button' }))
+    await waitFor(() => expect(onClose).toHaveBeenCalled())
+    expect(server.posts.map((p) => p.time)).toEqual(['17:00', '18:00', '19:00'])
+  })
+
+  it('keeps the other slots when the first one clashes', async () => {
+    server.answer = clashAt('17:00')
+    const { onClose } = await openForm('6:00 PM')
+    save()
+    fireEvent.click(await screen.findByText('Choose another time', { selector: 'button' }))
+    fireEvent.click(screen.getByText('Book Appointment', { selector: 'button' }))
+    await waitFor(() => expect(onClose).toHaveBeenCalled())
+    expect(server.posts.map((p) => p.time)).toEqual(['17:00', '18:00'])
+  })
+
+  it('does not book the clashing slot when no other time is picked', async () => {
+    server.answer = clashAt('17:00')
+    await openForm()
+    save()
+    fireEvent.click(await screen.findByText('Choose another time', { selector: 'button' }))
+    save()
+    await screen.findByText('Please select a time slot or enter a start time.')
+    expect(server.posts.map((p) => p.time)).toEqual(['17:00'])
   })
 
   it('keeps "Book anyway" when the same slot then needs the no-package confirmation', async () => {
