@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Loader2, Info, Plus, Trash2 } from 'lucide-react'
 import MainLayout from '@/components/layout/MainLayout'
+import AiAccessNotice from '@/components/billing/AiAccessNotice'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
@@ -664,6 +665,7 @@ export default function FollowupSettingsPage() {
       subtitle="Configure how the AI agent follows up with leads — independently per lead stage."
     >
       <div className="w-full space-y-6 p-4 md:p-6">
+        <AiAccessNotice />
         <Card>
           <CardHeader>
             <CardTitle className="text-lg">Follow-up schedule</CardTitle>

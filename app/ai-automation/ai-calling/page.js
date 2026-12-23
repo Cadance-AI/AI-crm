@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState, Suspense } from 'react'
 import MainLayout from '@/components/layout/MainLayout'
+import AiAccessNotice from '@/components/billing/AiAccessNotice'
 import { Tabs } from '@/components/ui/tabs'
 import api from '@/lib/api'
 import { useToast } from '@/components/ui/toast'
@@ -147,6 +148,7 @@ function AICallingPageInner() {
 
   return (
     <MainLayout title="AI Calling" subtitle="Manage AI-powered calling scripts and personas">
+      <AiAccessNotice />
       <div className="h-full min-h-full flex flex-col">
       <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full h-full min-h-full flex flex-col">
         {activeTab === 'scripts' && (
