@@ -39,7 +39,7 @@ export const ACCOUNT_NAV = [
 export default function AccountBillingShell({ active, onChange, children }) {
   return (
     <div className="flex min-h-[calc(100vh-8rem)] flex-col gap-6 lg:flex-row">
-      <aside className="w-full shrink-0 lg:w-52">
+      <aside className="scrollbar-hide w-full shrink-0 lg:sticky lg:top-0 lg:max-h-[calc(100vh-8rem)] lg:w-52 lg:self-start lg:overflow-y-auto">
         <h1 className="px-3 text-[20px] font-semibold text-[#33475b]">Account & Billing</h1>
         <nav className="mt-5 space-y-5">
           {ACCOUNT_NAV.map((group) => (
