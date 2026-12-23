@@ -10,11 +10,12 @@ export default function UsageMeter({
   primaryDisabled,
   secondaryLabel,
   onSecondary,
+  stats = [],
 }) {
   const hasLimit = Number.isFinite(limit) && limit > 0
   const usedValue = Number.isFinite(used) ? used : null
   const pct = hasLimit && usedValue != null ? Math.min(100, Math.round((usedValue / limit) * 100)) : 0
-  const bar = pct >= 100 ? 'bg-[#f2545b]' : pct >= 80 ? 'bg-[#ff7a59]' : 'bg-[#00bda5]'
+  const bar = pct >= 100 ? 'bg-[#f2545b]' : pct >= 80 ? 'bg-primary' : 'bg-[#00bda5]'
 
   return (
     <section className="rounded-lg border border-[#e5e8eb] bg-white p-5 shadow-sm">
@@ -26,7 +27,7 @@ export default function UsageMeter({
               type="button"
               onClick={onPrimary}
               disabled={primaryDisabled}
-              className="h-8 rounded-full bg-[#ff7a59] px-3 text-xs font-semibold text-white hover:bg-[#ff8f73] disabled:cursor-default disabled:opacity-60"
+              className="h-8 rounded-full bg-primary px-3 text-xs font-semibold text-primary-foreground hover:opacity-90 disabled:cursor-default disabled:opacity-60"
             >
               {primaryLabel}
             </button>
@@ -58,6 +59,17 @@ export default function UsageMeter({
         </div>
         <span className="pb-0.5 text-sm font-medium text-[#33475b]">{hasLimit ? `${pct}%` : ''}</span>
       </div>
+
+      {stats.length ? (
+        <dl className="mt-4 grid grid-cols-3 gap-3">
+          {stats.map((stat) => (
+            <div key={stat.label} className="min-w-0 rounded-md border border-[#e5e8eb] px-3 py-2">
+              <dt className="text-xs text-[#516f90]">{stat.label}</dt>
+              <dd className="mt-1 text-sm font-semibold text-[#33475b]">{stat.value}</dd>
+            </div>
+          ))}
+        </dl>
+      ) : null}
 
       {note ? <p className="mt-4 text-xs leading-5 text-[#516f90]">{note}</p> : null}
     </section>

@@ -1,6 +1,9 @@
 'use client'
 
-import { formatMoney } from './billingData'
+import { Fragment, useState } from 'react'
+import { ChevronDown, ChevronRight } from 'lucide-react'
+import { CORE, KIRA, formatMoney } from './billingData'
+import { activityFor, averageCall } from './usageDetails'
 
 function formatTermDate(value, timeZone) {
   if (!value) return '—'
@@ -28,7 +31,84 @@ function termLabel(term) {
   return term.termStatus || '—'
 }
 
-export default function LocationBillingList({ terms = [], subscription = {}, catalog, loading = false, error = '', usage = null }) {
+function includedSms(term) {
+  if (term.subscription === 'core_kira') return `${(CORE.outboundSmsIncluded + KIRA.outboundSmsIncluded).toLocaleString()} outbound segments`
+  if (term.subscription === 'core') return `${CORE.outboundSmsIncluded.toLocaleString()} outbound segments`
+  if (term.subscription === 'trial') return 'Shared trial limit'
+  return 'None'
+}
+
+function Detail({ label, value }) {
+  return (
+    <div className="min-w-0">
+      <dt className="text-xs text-[#516f90]">{label}</dt>
+      <dd className="mt-0.5 text-sm font-medium text-[#33475b]">{value}</dd>
+    </div>
+  )
+}
+
+/** Contact, period, and usage details of one location. */
+function LocationDetails({ term, used, usage, timeZone }) {
+  const id = String(term.locationID)
+  const contact = usage?.activity?.contacts?.[id]
+  const activity = activityFor(usage, id)
+  const count = (value) => (activity ? Number(value || 0).toLocaleString() : '—')
+  return (
+    <dl className="grid grid-cols-2 gap-x-6 gap-y-3 md:grid-cols-4">
+      <Detail label="Phone number" value={contact?.phoneNumber || 'Not set'} />
+      <Detail label="City" value={[contact?.city, contact?.state].filter(Boolean).join(', ') || 'Not set'} />
+      <Detail
+        label="Current period"
+        value={`${formatTermDate(term.currentPeriodStart, timeZone)} – ${formatTermDate(term.currentPeriodEnd, timeZone)}`}
+      />
+      <Detail label="Included SMS" value={includedSms(term)} />
+      <Detail label="Messages sent" value={count(activity?.outboundMessages)} />
+      <Detail label="Messages received" value={count(activity?.inboundMessages)} />
+      <Detail label="Failed or undelivered" value={count(activity?.failedMessages)} />
+      <Detail label="Last activity" value={formatTermDate(activity?.lastActivityAt, timeZone)} />
+      <Detail label="Answered calls" value={count(activity?.answeredCalls)} />
+      <Detail label="Not answered" value={count(activity?.unansweredCalls)} />
+      <Detail label="Average call" value={averageCall(activity)} />
+      <Detail label="AI minutes" value={Number(used?.aiConnectedCallMinutes || 0).toLocaleString()} />
+    </dl>
+  )
+}
+
+function SummaryCards({ overview }) {
+  const { locations, trial, nextPayment, timeZone } = overview
+  const count = (...plans) => locations.filter((location) => plans.includes(location.plan)).length
+  const cards = [
+    { label: 'Locations', value: locations.length },
+    trial
+      ? { label: 'On trial', value: count('trial') }
+      : { label: 'With a subscription', value: count('core', 'core_kira') },
+    { label: 'Without a subscription', value: count('none') },
+    trial
+      ? { label: 'Estimated after trial', value: `${formatMoney(overview.afterTrial, { cents: true })}/mo` }
+      : { label: 'Next renewal', value: formatTermDate(nextPayment.at, timeZone) },
+  ]
+  return (
+    <div className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-4">
+      {cards.map((card) => (
+        <div key={card.label} className="rounded-md border border-[#e5e8eb] px-3 py-2">
+          <p className="text-xs text-[#516f90]">{card.label}</p>
+          <p className="mt-1 text-lg font-semibold text-[#33475b]">{card.value}</p>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+export default function LocationBillingList({
+  terms = [],
+  subscription = {},
+  catalog,
+  loading = false,
+  error = '',
+  usage = null,
+  overview = null,
+}) {
+  const [open, setOpen] = useState(null)
   const usageByLocation = new Map((usage?.locations || []).map((row) => [String(row.locationID), row]))
   const corePrice = catalog?.core?.pricePerLocation ?? 399
   const kiraPrice = catalog?.kira?.pricePerLocation ?? 299
@@ -52,6 +132,8 @@ export default function LocationBillingList({ terms = [], subscription = {}, cat
           <p className="text-[22px] font-semibold text-[#33475b]">{formatMoney(total, { cents: true })}</p>
         </div>
       </div>
+
+      {overview && !loading && !error ? <SummaryCards overview={overview} /> : null}
 
       {subscription.status === 'trial' && subscription.trialEndsAt ? (
         <p className="mt-3 text-sm text-[#516f90]">
@@ -86,6 +168,7 @@ export default function LocationBillingList({ terms = [], subscription = {}, cat
               <tr>
                 <th className="px-3 py-2 font-medium">Location</th>
                 <th className="px-3 py-2 font-medium">Location status</th>
+                <th className="px-3 py-2 font-medium">Subscription</th>
                 <th className="px-3 py-2 font-medium">Billing term</th>
                 <th className="px-3 py-2 font-medium">Started</th>
                 <th className="px-3 py-2 font-medium">Renews</th>
@@ -98,10 +181,24 @@ export default function LocationBillingList({ terms = [], subscription = {}, cat
             </thead>
             <tbody>
               {visible.map((term) => (
-                <tr key={String(term.locationID)} className="border-b border-[#e5e8eb] last:border-0">
-                  <td className="px-3 py-2.5 font-medium capitalize text-[#33475b]">{term.name || 'Location'}</td>
+                <Fragment key={String(term.locationID)}>
+                <tr className="border-b border-[#e5e8eb] last:border-0">
+                  <td className="px-3 py-2.5 font-medium text-[#33475b]">
+                    <button
+                      type="button"
+                      onClick={() => setOpen(open === String(term.locationID) ? null : String(term.locationID))}
+                      aria-expanded={open === String(term.locationID)}
+                      className="flex items-center gap-1 text-left capitalize hover:underline"
+                    >
+                      {open === String(term.locationID) ? <ChevronDown className="h-4 w-4 shrink-0" /> : <ChevronRight className="h-4 w-4 shrink-0" />}
+                      <span>{term.name || 'Location'}</span>
+                    </button>
+                  </td>
                   <td className="px-3 py-2.5 capitalize text-[#516f90]">
                     {term.locationDeleted ? 'removed' : term.locationStatus || 'active'}
+                  </td>
+                  <td className="px-3 py-2.5 font-medium text-[#33475b]">
+                    {term.subscriptionLabel || '—'}
                   </td>
                   <td className="px-3 py-2.5 text-[#516f90]">
                     {termLabel(term)}
@@ -127,10 +224,24 @@ export default function LocationBillingList({ terms = [], subscription = {}, cat
                   <td className="px-3 py-2.5 text-[#33475b]">{formatMoney(term.charge?.kira || 0, { cents: true })}</td>
                   <td className="px-3 py-2.5 font-medium text-[#33475b]">{formatMoney(term.charge?.total || 0, { cents: true })}</td>
                 </tr>
+                {open === String(term.locationID) ? (
+                  <tr className="border-b border-[#e5e8eb] bg-[#f9fbfc]">
+                    <td colSpan={11} className="px-4 py-4">
+                      <LocationDetails
+                        term={term}
+                        used={usageByLocation.get(String(term.locationID))}
+                        usage={usage}
+                        timeZone={timeZone}
+                      />
+                    </td>
+                  </tr>
+                ) : null}
+                </Fragment>
               ))}
               {usage?.unassigned ? (
                 <tr className="border-b border-[#e5e8eb] last:border-0">
                   <td className="px-3 py-2.5 font-medium text-[#33475b]">Unassigned</td>
+                  <td className="px-3 py-2.5 text-[#516f90]">—</td>
                   <td className="px-3 py-2.5 text-[#516f90]">—</td>
                   <td className="px-3 py-2.5 text-[#516f90]">—</td>
                   <td className="px-3 py-2.5 text-[#516f90]">—</td>
@@ -147,7 +258,7 @@ export default function LocationBillingList({ terms = [], subscription = {}, cat
             </tbody>
             <tfoot>
               <tr className="bg-[#f5f8fa]">
-                <td className="px-3 py-2.5 font-semibold text-[#33475b]" colSpan={5}>
+                <td className="px-3 py-2.5 font-semibold text-[#33475b]" colSpan={6}>
                   Organisation total
                 </td>
                 <td className="px-3 py-2.5 font-semibold text-[#33475b]">

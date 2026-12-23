@@ -8,7 +8,7 @@ import { getInitials } from '@/lib/utils'
 
 const TITLES = [
   { match: (p) => p === '/owner', title: 'Overview', subtitle: 'Every studio at a glance' },
-  { match: (p) => p.startsWith('/owner/studios'), title: 'Studios', subtitle: 'Plans, Kira and usage per organisation' },
+  { match: (p) => p.startsWith('/owner/studios'), title: 'Organisations', subtitle: 'Plans, Kira and usage per organisation' },
   { match: (p) => p.startsWith('/owner/catalog'), title: 'Catalog', subtitle: 'Cadance Billing V1 prices' },
   { match: (p) => p.startsWith('/owner/profile'), title: 'Profile', subtitle: 'Your owner account' },
 ]

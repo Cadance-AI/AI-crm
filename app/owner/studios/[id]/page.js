@@ -23,8 +23,16 @@ import { ownerApi } from '@/lib/ownerApi'
 import InfoTip, { PageHeading, StatusPill } from '../../components/InfoTip'
 import InvoicePreviewCard from '../../components/InvoicePreviewCard'
 import { StudioDetailSkeleton, ownerCardClass } from '../../components/Skeletons'
+import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 
 const STATUSES = ['trial', 'active', 'paused', 'canceled']
+
+const LOCATION_SUBSCRIPTION_LABELS = {
+  inherit: 'Use organisation subscription',
+  core: 'Core only',
+  core_kira: 'Core + Kira',
+  none: 'No subscription',
+}
 
 const fieldClass =
   'mt-1.5 w-full rounded-xl border border-border bg-background px-3 py-2.5 text-sm outline-none ring-[var(--studio-primary)] focus:ring-2'
@@ -73,6 +81,22 @@ export default function OwnerStudioDetailPage() {
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
   const [savedMsg, setSavedMsg] = useState('')
+  const [locationSaving, setLocationSaving] = useState('')
+  const [locationError, setLocationError] = useState('')
+  const [pendingLocationChange, setPendingLocationChange] = useState(null)
+  const [confirmPlanSave, setConfirmPlanSave] = useState(false)
+
+  const changeLocationSubscription = async (locationID, subscription) => {
+    setLocationSaving(String(locationID))
+    setLocationError('')
+    const res = await ownerApi.patch(`/api/owner/studios/${id}/locations/${locationID}/subscription`, { subscription })
+    setLocationSaving('')
+    if (!res.success) {
+      setLocationError(res.error || 'Could not update the location subscription')
+      return
+    }
+    setStudio(res.data)
+  }
 
   useEffect(() => {
     if (!id) return
@@ -101,9 +125,15 @@ export default function OwnerStudioDetailPage() {
     })
   }, [id])
 
-  const save = async (e) => {
+  const requestSave = (e) => {
     e.preventDefault()
     if (!form) return
+    setConfirmPlanSave(true)
+  }
+
+  const save = async () => {
+    if (!form) return
+    setConfirmPlanSave(false)
     setSaving(true)
     setSavedMsg('')
     setError('')
@@ -144,6 +174,10 @@ export default function OwnerStudioDetailPage() {
       : `${Number(studio.subscription.callMinutesUsed).toLocaleString()} min`
   const staff = studio.staff || { total: 0, active: 0, invited: 0, inactive: 0 }
   const branches = studio.locations || []
+  const termsByLocation = new Map(
+    (studio.locationTerms || []).map((term) => [String(term.locationID), term]),
+  )
+  const organisationOnTrial = studio.subscription?.status === 'trial'
   const staffSummary =
     staff.total === 0
       ? '0 staff'
@@ -157,10 +191,10 @@ export default function OwnerStudioDetailPage() {
         href="/owner/studios"
         className="inline-flex items-center gap-1.5 text-sm font-medium text-[var(--studio-primary)] hover:underline"
       >
-        <ArrowLeft className="h-4 w-4" aria-hidden /> All studios
+        <ArrowLeft className="h-4 w-4" aria-hidden /> All organisations
       </Link>
       <PageHeading
-        eyebrow="Studio"
+        eyebrow="Organisation"
         title={studio.name}
         hint="Full studio record, plan controls, and the estimated Cadance invoice for this cycle."
         info="Changes here are what this studio sees under Account & Billing. They do not charge a card."
@@ -246,20 +280,23 @@ export default function OwnerStudioDetailPage() {
 
       <section className={ownerCardClass}>
         <div className="flex items-center justify-between gap-2">
-          <SectionLabel>Branches</SectionLabel>
+          <SectionLabel>Studios</SectionLabel>
           <InfoTip text="Every location under this organisation. The billed location count uses these branches for Core and Kira pricing." />
         </div>
+        {locationError ? <p className="mt-3 text-sm text-destructive">{locationError}</p> : null}
         {branches.length === 0 ? (
-          <p className="mt-4 text-sm text-muted-foreground">No branches found for this studio.</p>
+          <p className="mt-4 text-sm text-muted-foreground">This organisation has no studios.</p>
         ) : (
           <div className="mt-4 overflow-x-auto rounded-xl border border-border">
             <table className="w-full min-w-[520px] text-left text-sm">
               <thead className="border-b border-border bg-muted/50 text-muted-foreground">
                 <tr>
-                  <th className="px-4 py-2.5 font-medium">Branch</th>
+                  <th className="px-4 py-2.5 font-medium">Studio</th>
                   <th className="px-4 py-2.5 font-medium">Status</th>
                   <th className="px-4 py-2.5 font-medium">Place</th>
                   <th className="px-4 py-2.5 font-medium">Phone</th>
+                  <th className="px-4 py-2.5 font-medium">Subscription</th>
+                  <th className="px-4 py-2.5 font-medium">Charge</th>
                 </tr>
               </thead>
               <tbody>
@@ -290,6 +327,52 @@ export default function OwnerStudioDetailPage() {
                       </td>
                       <td className="px-4 py-3 text-muted-foreground">{branchPlace || '—'}</td>
                       <td className="px-4 py-3 text-muted-foreground">{branch.phoneNumber || '—'}</td>
+                      <td className="px-4 py-3">
+                        {(() => {
+                          const term = termsByLocation.get(String(branch._id))
+                          if (!term) return <span className="text-muted-foreground">—</span>
+                          if (organisationOnTrial) {
+                            return <span className="text-muted-foreground">{term.subscriptionLabel || 'Trial'}</span>
+                          }
+                          return (
+                            <select
+                              aria-label={`Subscription for ${branch.name}`}
+                              value={term.subscriptionOverride || 'inherit'}
+                              disabled={locationSaving === String(branch._id)}
+                              onChange={(e) => {
+                                const next = e.target.value
+                                if (next === (term.subscriptionOverride || 'inherit')) return
+                                setPendingLocationChange({
+                                  locationID: branch._id,
+                                  name: branch.name,
+                                  from: term.subscriptionOverride || 'inherit',
+                                  fromLabel: term.subscriptionLabel,
+                                  to: next,
+                                  charge: Number(term.charge?.total || 0),
+                                })
+                              }}
+                              className="rounded-lg border border-border bg-background px-2 py-1.5 text-sm"
+                            >
+                              <option value="inherit">Use organisation subscription</option>
+                              <option value="core">Core only</option>
+                              <option value="core_kira">Core + Kira</option>
+                              <option value="none">No subscription</option>
+                            </select>
+                          )
+                        })()}
+                        {termsByLocation.get(String(branch._id))?.subscriptionOverride &&
+                        termsByLocation.get(String(branch._id))?.subscriptionOverride !== 'inherit' &&
+                        !organisationOnTrial ? (
+                          <span className="mt-1 block text-xs text-muted-foreground">
+                            {termsByLocation.get(String(branch._id)).subscriptionLabel}
+                          </span>
+                        ) : null}
+                      </td>
+                      <td className="px-4 py-3 tabular-nums text-foreground">
+                        {termsByLocation.get(String(branch._id))
+                          ? `$${Number(termsByLocation.get(String(branch._id)).charge?.total || 0).toFixed(2)}`
+                          : '—'}
+                      </td>
                     </tr>
                   )
                 })}
@@ -299,7 +382,7 @@ export default function OwnerStudioDetailPage() {
         )}
       </section>
 
-      <form onSubmit={save} className={`space-y-4 ${ownerCardClass}`}>
+      <form onSubmit={requestSave} className={`space-y-4 ${ownerCardClass}`}>
         <SectionLabel>Plan controls</SectionLabel>
         <div className="grid gap-4 md:grid-cols-2">
           <Field
@@ -403,6 +486,48 @@ export default function OwnerStudioDetailPage() {
       </form>
 
       <InvoicePreviewCard studio={studio} />
+
+      <ConfirmDialog
+        open={Boolean(pendingLocationChange)}
+        title="Change this studio’s subscription?"
+        description={
+          pendingLocationChange
+            ? `${titleCase(pendingLocationChange.name) || 'This studio'} currently has ${pendingLocationChange.fromLabel || LOCATION_SUBSCRIPTION_LABELS[pendingLocationChange.from]}. Change it to ${LOCATION_SUBSCRIPTION_LABELS[pendingLocationChange.to]}?`
+            : ''
+        }
+        warnings={
+          pendingLocationChange?.to === 'none'
+            ? ['This studio will have no subscription and its charge will be $0.00.']
+            : []
+        }
+        confirmLabel="Change subscription"
+        tone={pendingLocationChange?.to === 'none' ? 'destructive' : 'default'}
+        busy={Boolean(locationSaving)}
+        onConfirm={async () => {
+          if (!pendingLocationChange) return
+          const { locationID, to } = pendingLocationChange
+          await changeLocationSubscription(locationID, to)
+          setPendingLocationChange(null)
+        }}
+        onCancel={() => setPendingLocationChange(null)}
+      />
+
+      <ConfirmDialog
+        open={confirmPlanSave}
+        title="Save changes to this organisation?"
+        description={`These plan settings will be saved for ${titleCase(studio.name) || 'this organisation'}.`}
+        warnings={[
+          `Status: ${form.status}`,
+          `Kira: ${form.kiraEnabled ? 'enabled' : 'off'}`,
+          ...(form.status === 'canceled'
+            ? ['Canceling a paid subscription keeps access until the end of the paid period.']
+            : []),
+        ]}
+        confirmLabel="Save changes"
+        busy={saving}
+        onConfirm={save}
+        onCancel={() => setConfirmPlanSave(false)}
+      />
     </div>
   )
 }

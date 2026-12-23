@@ -1,8 +1,20 @@
 import { CheckCircle2 } from 'lucide-react'
 import { CORE, KIRA, formatMoney } from './billingData'
+import LocationSubscriptionCards from './LocationSubscriptionCards'
 
-export default function PlansTab({ kiraEnabled = false, locationCount = 1 }) {
+export default function PlansTab({
+  kiraEnabled = false,
+  locationCount = 1,
+  coreLocations = null,
+  kiraLocations = null,
+  locations: locationSubscriptions = [],
+  timeZone,
+  loading = false,
+  error = '',
+}) {
   const locations = Math.max(1, Number(locationCount) || 1)
+  const coreCount = coreLocations == null ? locations : coreLocations
+  const kiraCount = kiraLocations == null ? locations : kiraLocations
 
   return (
     <div className="space-y-4">
@@ -22,18 +34,26 @@ export default function PlansTab({ kiraEnabled = false, locationCount = 1 }) {
         <PlanCard
           item={CORE}
           badge="Base subscription"
-          monthlyTotal={CORE.pricePerLocation * locations}
-          locations={locations}
+          monthlyTotal={CORE.pricePerLocation * coreCount}
+          locations={coreCount}
           highlighted
         />
         <PlanCard
           item={KIRA}
-          badge={kiraEnabled ? 'Add-on enabled' : 'Optional add-on'}
-          monthlyTotal={KIRA.pricePerLocation * locations}
-          locations={locations}
-          muted={!kiraEnabled}
+          badge={kiraEnabled || kiraCount > 0 && kiraLocations != null ? 'Add-on enabled' : 'Optional add-on'}
+          monthlyTotal={KIRA.pricePerLocation * kiraCount}
+          locations={kiraCount}
+          muted={!kiraEnabled && !(kiraLocations != null && kiraCount > 0)}
         />
       </div>
+
+      {error ? (
+        <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>
+      ) : loading ? (
+        <p className="text-sm text-[#516f90]">Loading locations…</p>
+      ) : (
+        <LocationSubscriptionCards locations={locationSubscriptions} timeZone={timeZone} />
+      )}
     </div>
   )
 }
@@ -42,7 +62,7 @@ function PlanCard({ item, badge, monthlyTotal, locations, highlighted, muted }) 
   return (
     <section
       className={`rounded-lg border bg-white p-5 shadow-sm ${
-        highlighted ? 'border-[#ff7a59]' : 'border-[#e5e8eb]'
+        highlighted ? 'border-primary' : 'border-[#e5e8eb]'
       } ${muted ? 'opacity-90' : ''}`}
     >
       <div className="flex flex-wrap items-start justify-between gap-2">

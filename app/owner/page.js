@@ -2,7 +2,19 @@
 
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
-import { Building2, CheckCircle2, Clock, PauseCircle, Sparkles, XCircle } from 'lucide-react'
+import {
+  Building2,
+  CheckCircle2,
+  Clock,
+  MapPin,
+  MessageSquare,
+  PauseCircle,
+  PhoneCall,
+  Receipt,
+  Sparkles,
+  Users,
+  XCircle,
+} from 'lucide-react'
 import { SectionLabel } from '@/components/dashboard/widgets/shared'
 import { ownerApi } from '@/lib/ownerApi'
 import { formatMoney } from '@/app/settings/billing/components/billingData'
@@ -36,7 +48,7 @@ function Stat({ label, value, total, note, info, chip = 'neutral', icon: Icon })
         <span
           className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold tabular-nums ${CHIPS[chip]}`}
         >
-          {share != null ? `${share}% of studios` : note}
+          {share != null ? `${share}% of organisations` : note}
         </span>
       </div>
     </article>
@@ -69,18 +81,32 @@ export default function OwnerOverviewPage() {
   const kira = data.catalog?.kira
   const total = s.total ?? 0
 
+  const allStudios = studios.flatMap((organisation) =>
+    (organisation.studios || []).filter((studio) => !studio.removed).map((studio) => ({ ...studio, organisation })),
+  )
+  const studioCount = studios.reduce((sum, organisation) => sum + Number(organisation.locationCount || 0), 0)
+  const countPlan = (plan) => allStudios.filter((studio) => studio.subscription === plan).length
+  const sumUsage = (field) => studios.reduce((sum, organisation) => sum + Number(organisation.usage?.[field] || 0), 0)
+  const invoiceCount = studios.reduce((sum, organisation) => sum + Number(organisation.invoices?.count || 0), 0)
+  const invoiceTotal = studios.reduce((sum, organisation) => sum + Number(organisation.invoices?.total || 0), 0)
+  const staffTotal = studios.reduce((sum, organisation) => sum + Number(organisation.staff?.total || 0), 0)
+  const paidEstimate = studios
+    .filter((organisation) => organisation.subscription?.status !== 'trial')
+    .reduce((sum, organisation) => sum + Number(organisation.invoicePreview?.total || 0), 0)
+  const number = (value) => Number(value || 0).toLocaleString(undefined, { maximumFractionDigits: 2 })
+
   return (
     <div className="space-y-[18px]">
       <PageHeading
         eyebrow="Cadance Billing V1"
         title="Overview"
-        hint="A snapshot of every studio on the platform. Checkout is off. You set plan state here and studios see it in Account & Billing."
-        info="Counts come from each organisation’s Cadance subscription. New studios start on trial with Kira off until you change them."
+        hint="A snapshot of every organisation and its studios. Checkout is off. You set plan state here and organisations see it in Account & Billing."
+        info="Counts come from each organisation’s Cadance subscription. New organisations start on trial with Kira off until you change them."
       />
 
       <div className="grid grid-cols-1 gap-[18px] sm:grid-cols-2 xl:grid-cols-3">
         <Stat
-          label="Studios"
+          label="Organisations"
           value={total}
           note="On the platform"
           icon={Building2}
@@ -126,7 +152,52 @@ export default function OwnerOverviewPage() {
         />
       </div>
 
-      <OverviewCharts counts={s} studios={studios} />
+      <div className="grid grid-cols-1 gap-[18px] sm:grid-cols-2 xl:grid-cols-3">
+        <Stat
+          label="Studios"
+          value={studioCount}
+          note={`${countPlan('core')} Core only · ${countPlan('core_kira')} Core + Kira`}
+          icon={MapPin}
+          info="Studios across all organisations. The breakdown shows each studio’s subscription."
+        />
+        <Stat
+          label="Studios on trial"
+          value={countPlan('trial')}
+          note={`${countPlan('none')} studio${countPlan('none') === 1 ? '' : 's'} without subscription`}
+          icon={Clock}
+          info="Studios whose organisation is on trial, and studios that have no subscription."
+        />
+        <Stat
+          label="Outbound SMS"
+          value={`${number(sumUsage('outboundSmsSegments'))} / ${number(sumUsage('allowance'))}`}
+          note={`Inbound ${number(sumUsage('inboundSmsSegments'))} · Overage ${number(sumUsage('overageSegments'))}`}
+          icon={MessageSquare}
+          info="Outbound SMS segments used this cycle across all organisations, against their combined allowance."
+        />
+        <Stat
+          label="Calls"
+          value={`${number(sumUsage('callCount'))} · ${number(sumUsage('connectedCallMinutes'))} min`}
+          note={`AI call minutes ${number(sumUsage('aiConnectedCallMinutes'))}`}
+          icon={PhoneCall}
+          info="Calls and connected call minutes recorded this cycle across all organisations. Voice is $0."
+        />
+        <Stat
+          label="Invoices"
+          value={formatMoney(invoiceTotal, { cents: true })}
+          note={`${number(invoiceCount)} issued · Paid estimate ${formatMoney(paidEstimate, { cents: true })}`}
+          icon={Receipt}
+          info="Total of issued Cadance invoices, including credits. The paid estimate is the estimated cycle for organisations that are not on trial."
+        />
+        <Stat
+          label="Staff"
+          value={staffTotal}
+          note="Across all organisations"
+          icon={Users}
+          info="Users across all organisations, including active, invited, and inactive users."
+        />
+      </div>
+
+      <OverviewCharts counts={s} studios={studios} studioPlans={allStudios} />
 
       <section className={ownerCardClass}>
         <div className="flex items-center justify-between gap-2">

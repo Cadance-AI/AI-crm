@@ -5,18 +5,19 @@
  * Mirrors the "hrow" pattern used across the owner dashboard concept, restyled
  * with this app's card/typography tokens instead of a bespoke theme.
  */
-export function RankedBarList({ rows = [], valueFormatter = (v) => v.toLocaleString(), sublabelFormatter, highlightFirst = true }) {
-  const max = Math.max(...rows.map((r) => r.value), 1)
+export function RankedBarList({ rows = [], valueFormatter = (v) => v.toLocaleString(), sublabelFormatter, highlightFirst = true, labelWidth = '110px' }) {
+  // Scale to the largest value, including values below 1 such as call minutes.
+  const max = Math.max(...rows.map((r) => r.value), 0) || 1
   return (
     <div className="flex flex-col">
       {rows.map((r, i) => {
         const pct = Math.max((r.value / max) * 100, r.value > 0 ? 2 : 0)
         const first = highlightFirst && i === 0
         return (
-          <div key={r.label} className="grid grid-cols-[minmax(0,110px)_1fr_auto] items-center gap-3 py-1.5">
-            <span className="truncate text-[12px] font-semibold text-foreground" title={r.label}>
-              {r.label}
-              {r.sublabel && <span className="ml-1 text-[10px] font-normal text-muted-foreground">{r.sublabel}</span>}
+          <div key={r.label} className="grid items-center gap-3 py-1.5" style={{ gridTemplateColumns: `minmax(0, ${labelWidth}) 1fr auto` }}>
+            <span className="min-w-0 text-[12px] font-semibold text-foreground" title={r.label}>
+              <span className="block truncate">{r.label}</span>
+              {r.sublabel && <span className="block truncate text-[10px] font-normal text-muted-foreground">{r.sublabel}</span>}
             </span>
             <div className="h-3 overflow-hidden rounded-full bg-muted">
               <div

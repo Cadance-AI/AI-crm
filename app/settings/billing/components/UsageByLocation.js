@@ -1,6 +1,9 @@
 'use client'
 
 import { useMemo, useState } from 'react'
+import DailyUsageChart from './DailyUsageChart'
+import { formatBillingDate } from './overviewData'
+import { activityFor, averageCall, dailyUsage, formatDuration, shareText } from './usageDetails'
 
 function number(value, digits = 0) {
   return Number(value || 0).toLocaleString(undefined, { maximumFractionDigits: digits })
@@ -55,6 +58,11 @@ export default function UsageByLocation({ usage, mode = 'sms', loading = false, 
 
   const sms = mode === 'sms'
   const allowance = usage.allowance?.outboundSmsSegments || 0
+  const detail = activityFor(usage, selected)
+  const timeZone = usage.activity?.timezone
+  const count = (activity, field) => (activity ? number(activity[field]) : '—')
+  const lastActivity = (activity) => formatBillingDate(activity?.lastActivityAt, timeZone)
+  const staffMinutes = Math.max(0, (selectedUsage.connectedCallMinutes || 0) - (selectedUsage.aiConnectedCallMinutes || 0))
 
   return (
     <section className="space-y-4 rounded-lg border border-[#e5e8eb] bg-white p-5 shadow-sm">
@@ -95,19 +103,31 @@ export default function UsageByLocation({ usage, mode = 'sms', loading = false, 
             <Stat label="Inbound segments" value={number(selectedUsage.inboundSmsSegments)} />
             <Stat label="Outbound MMS" value={number(selectedUsage.outboundMmsMessages)} />
             <Stat label="Inbound MMS" value={number(selectedUsage.inboundMmsMessages)} />
+            <Stat label="Messages sent" value={count(detail, 'outboundMessages')} />
+            <Stat label="Messages received" value={count(detail, 'inboundMessages')} />
+            <Stat label="Failed or undelivered" value={count(detail, 'failedMessages')} />
+            <Stat label="Last activity" value={lastActivity(detail)} />
           </>
         ) : (
           <>
             <Stat label="Connected minutes" value={number(selectedUsage.connectedCallMinutes, 2)} />
             <Stat label="AI minutes" value={number(selectedUsage.aiConnectedCallMinutes, 2)} />
-            <Stat label="Calls" value={number(selectedUsage.callCount)} />
+            <Stat label="Staff minutes" value={number(staffMinutes, 2)} />
             <Stat label="Voice charge" value="$0.00" />
+            <Stat label="Answered calls" value={count(detail, 'answeredCalls')} />
+            <Stat label="Not answered" value={count(detail, 'unansweredCalls')} />
+            <Stat label="Average call" value={averageCall(detail)} />
+            <Stat label="Longest call" value={detail?.longestCallSeconds ? formatDuration(detail.longestCallSeconds) : '—'} />
           </>
         )}
       </div>
 
+      {usage.activity ? (
+        <DailyUsageChart rows={dailyUsage(usage, { locationKey: selected })} mode={sms ? 'sms' : 'calls'} />
+      ) : null}
+
       <div className="overflow-x-auto rounded-md border border-[#e5e8eb]">
-        <table className="w-full min-w-[640px] text-left text-sm">
+        <table className="w-full min-w-[860px] text-left text-sm">
           <thead className="border-b border-[#e5e8eb] bg-[#f5f8fa] text-[#516f90]">
             <tr>
               <th className="px-3 py-2 font-medium">Location</th>
@@ -117,6 +137,10 @@ export default function UsageByLocation({ usage, mode = 'sms', loading = false, 
                   <th className="px-3 py-2 font-medium">Inbound segments</th>
                   <th className="px-3 py-2 font-medium">Outbound MMS</th>
                   <th className="px-3 py-2 font-medium">Inbound MMS</th>
+                  <th className="px-3 py-2 font-medium">Messages sent</th>
+                  <th className="px-3 py-2 font-medium">Failed</th>
+                  <th className="px-3 py-2 font-medium">Share of outbound</th>
+                  <th className="px-3 py-2 font-medium">Last activity</th>
                 </>
               ) : (
                 <>
@@ -124,6 +148,10 @@ export default function UsageByLocation({ usage, mode = 'sms', loading = false, 
                   <th className="px-3 py-2 font-medium">AI minutes</th>
                   <th className="px-3 py-2 font-medium">Inbound minutes</th>
                   <th className="px-3 py-2 font-medium">Outbound minutes</th>
+                  <th className="px-3 py-2 font-medium">Answered</th>
+                  <th className="px-3 py-2 font-medium">Missed</th>
+                  <th className="px-3 py-2 font-medium">Average</th>
+                  <th className="px-3 py-2 font-medium">Last activity</th>
                 </>
               )}
             </tr>
@@ -131,7 +159,7 @@ export default function UsageByLocation({ usage, mode = 'sms', loading = false, 
           <tbody>
             {visibleRows.length === 0 ? (
               <tr>
-                <td className="px-3 py-3 text-[#516f90]" colSpan={5}>
+                <td className="px-3 py-3 text-[#516f90]" colSpan={9}>
                   No usage to show.
                 </td>
               </tr>
@@ -145,6 +173,10 @@ export default function UsageByLocation({ usage, mode = 'sms', loading = false, 
                       <td className="px-3 py-2.5 text-[#33475b]">{number(row.inboundSmsSegments)}</td>
                       <td className="px-3 py-2.5 text-[#33475b]">{number(row.outboundMmsMessages)}</td>
                       <td className="px-3 py-2.5 text-[#33475b]">{number(row.inboundMmsMessages)}</td>
+                      <td className="px-3 py-2.5 text-[#33475b]">{count(activityFor(usage, row.key), 'outboundMessages')}</td>
+                      <td className="px-3 py-2.5 text-[#33475b]">{count(activityFor(usage, row.key), 'failedMessages')}</td>
+                      <td className="px-3 py-2.5 text-[#33475b]">{shareText(row.outboundSmsSegments, usage.organisation.outboundSmsSegments)}</td>
+                      <td className="px-3 py-2.5 text-[#33475b]">{lastActivity(activityFor(usage, row.key))}</td>
                     </>
                   ) : (
                     <>
@@ -152,6 +184,10 @@ export default function UsageByLocation({ usage, mode = 'sms', loading = false, 
                       <td className="px-3 py-2.5 text-[#33475b]">{number(row.aiConnectedCallMinutes, 2)}</td>
                       <td className="px-3 py-2.5 text-[#33475b]">{number((row.inboundCallSeconds || 0) / 60, 2)}</td>
                       <td className="px-3 py-2.5 text-[#33475b]">{number((row.outboundCallSeconds || 0) / 60, 2)}</td>
+                      <td className="px-3 py-2.5 text-[#33475b]">{count(activityFor(usage, row.key), 'answeredCalls')}</td>
+                      <td className="px-3 py-2.5 text-[#33475b]">{count(activityFor(usage, row.key), 'unansweredCalls')}</td>
+                      <td className="px-3 py-2.5 text-[#33475b]">{averageCall(activityFor(usage, row.key))}</td>
+                      <td className="px-3 py-2.5 text-[#33475b]">{lastActivity(activityFor(usage, row.key))}</td>
                     </>
                   )}
                 </tr>
@@ -168,6 +204,10 @@ export default function UsageByLocation({ usage, mode = 'sms', loading = false, 
                     <td className="px-3 py-2.5">{number(usage.organisation.inboundSmsSegments)}</td>
                     <td className="px-3 py-2.5">{number(usage.organisation.outboundMmsMessages)}</td>
                     <td className="px-3 py-2.5">{number(usage.organisation.inboundMmsMessages)}</td>
+                    <td className="px-3 py-2.5">{count(activityFor(usage, 'all'), 'outboundMessages')}</td>
+                    <td className="px-3 py-2.5">{count(activityFor(usage, 'all'), 'failedMessages')}</td>
+                    <td className="px-3 py-2.5">{''}</td>
+                    <td className="px-3 py-2.5">{lastActivity(activityFor(usage, 'all'))}</td>
                   </>
                 ) : (
                   <>
@@ -175,6 +215,10 @@ export default function UsageByLocation({ usage, mode = 'sms', loading = false, 
                     <td className="px-3 py-2.5">{number(usage.organisation.aiConnectedCallMinutes, 2)}</td>
                     <td className="px-3 py-2.5">{number((usage.organisation.inboundCallSeconds || 0) / 60, 2)}</td>
                     <td className="px-3 py-2.5">{number((usage.organisation.outboundCallSeconds || 0) / 60, 2)}</td>
+                    <td className="px-3 py-2.5">{count(activityFor(usage, 'all'), 'answeredCalls')}</td>
+                    <td className="px-3 py-2.5">{count(activityFor(usage, 'all'), 'unansweredCalls')}</td>
+                    <td className="px-3 py-2.5">{averageCall(activityFor(usage, 'all'))}</td>
+                    <td className="px-3 py-2.5">{lastActivity(activityFor(usage, 'all'))}</td>
                   </>
                 )}
               </tr>

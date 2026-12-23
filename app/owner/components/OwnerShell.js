@@ -19,7 +19,7 @@ const NAV = [
   },
   {
     href: '/owner/studios',
-    label: 'Studios',
+    label: 'Organisations',
     icon: Building2,
     hint: 'Every organisation and its Core / Kira state',
   },

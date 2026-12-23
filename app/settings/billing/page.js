@@ -11,13 +11,13 @@ import PlansTab from './components/PlansTab'
 import TipsTab from './components/TipsTab'
 import CadanceInvoicePreview from './components/CadanceInvoicePreview'
 import LocationBillingList from './components/LocationBillingList'
-import UsageByLocation, { AlertList } from './components/UsageByLocation'
+import UsageByLocation from './components/UsageByLocation'
+import BillingOverview from './components/BillingOverview'
+import { buildBillingOverview, usagePeriodText } from './components/overviewData'
+import { averageCall, daysLeft } from './components/usageDetails'
 import CadanceInvoices from './components/CadanceInvoices'
 import { BouncedCheckFeeSettings } from './components/OverviewTab'
 import {
-  CORE,
-  KIRA,
-  SMS_OVERAGE_RATE,
   buildCadanceInvoicePreview,
   formatMoney,
   outboundSmsAllowance,
@@ -60,6 +60,7 @@ export default function BillingPage() {
   const [usage, setUsage] = useState(null)
   const [usageError, setUsageError] = useState('')
   const [usageLoading, setUsageLoading] = useState(true)
+  const [invoices, setInvoices] = useState({ rows: [], total: 0, loading: true, error: '' })
 
   useEffect(() => {
     const user = getCurrentUser()
@@ -99,6 +100,7 @@ export default function BillingPage() {
         setBillingSubscription(sub)
         setLocationTerms(Array.isArray(cadanceRes.data?.locationTerms) ? cadanceRes.data.locationTerms : [])
         setBillingCatalog(cadanceRes.data?.catalog || null)
+        if (cadanceRes.data?.name) setAccount((current) => ({ ...current, name: cadanceRes.data.name }))
         if (cadanceRes.data?.locationCount != null) {
           setLocationsUsed(cadanceRes.data.locationCount)
         }
@@ -112,6 +114,16 @@ export default function BillingPage() {
         if (meteredMinutes != null) setCallMinutesUsed(meteredMinutes)
       }
       setLoadingBilling(false)
+
+      // Listing invoices also issues any that are due, so it runs after the subscription is settled.
+      const invoiceRes = await api.get('/api/organisation/cadance-invoices?limit=100')
+      const rows = Array.isArray(invoiceRes.data?.invoices) ? invoiceRes.data.invoices : []
+      setInvoices({
+        rows: invoiceRes.success ? rows : [],
+        total: invoiceRes.data?.total ?? rows.length,
+        loading: false,
+        error: invoiceRes.success ? '' : invoiceRes.error || 'Unable to load invoices',
+      })
     }
     loadBillingData()
   }, [])
@@ -119,13 +131,57 @@ export default function BillingPage() {
   const locationCount = locationsUsed == null ? 1 : Math.max(1, locationsUsed)
   const smsAllowance = usage?.allowance?.outboundSmsSegments ?? outboundSmsAllowance({ kiraEnabled }) * locationCount
   const invoicePreview = useMemo(
-    () =>
-      buildCadanceInvoicePreview({
+    () => {
+      const preview = buildCadanceInvoicePreview({
         locationCount,
         kiraEnabled,
         outboundSmsUsed: outboundSmsUsed ?? 0,
-      }),
-    [locationCount, kiraEnabled, outboundSmsUsed],
+      })
+      const mixed = cadanceStatus !== 'trial' && locationTerms.some(
+        (term) => term.subscriptionOverride && term.subscriptionOverride !== 'inherit',
+      )
+      if (!mixed) return preview
+
+      const visible = locationTerms.filter((term) => term.termStatus !== 'ended' || term.includedInBilling)
+      const coreLocations = visible.filter((term) => Number(term.charge?.core || 0) > 0).length
+      const kiraLocations = visible.filter((term) => Number(term.charge?.kira || 0) > 0).length
+      const overageLine = preview.lines.find((line) => line.id === 'sms-overage')
+      const lines = [
+        {
+          id: 'core',
+          label: `Core subscription × ${coreLocations} location${coreLocations === 1 ? '' : 's'}`,
+          amount: visible.reduce((sum, term) => sum + Number(term.charge?.core || 0), 0),
+        },
+      ]
+      if (kiraLocations > 0) {
+        lines.push({
+          id: 'kira',
+          label: `Kira add-on × ${kiraLocations} location${kiraLocations === 1 ? '' : 's'}`,
+          amount: visible.reduce((sum, term) => sum + Number(term.charge?.kira || 0), 0),
+        })
+      }
+      if (overageLine) lines.push(overageLine)
+      return {
+        ...preview,
+        lines,
+        total: Number(lines.reduce((sum, line) => sum + line.amount, 0).toFixed(2)),
+        coreLocations,
+        kiraLocations,
+        mixed: true,
+      }
+    },
+    [locationCount, kiraEnabled, outboundSmsUsed, locationTerms, cadanceStatus],
+  )
+
+  const overview = useMemo(
+    () => buildBillingOverview({
+      subscription: billingSubscription,
+      terms: locationTerms,
+      usage,
+      catalog: billingCatalog,
+      locationCount: locationsUsed ?? 0,
+    }),
+    [billingSubscription, locationTerms, usage, billingCatalog, locationsUsed],
   )
 
   const now = new Date()
@@ -143,144 +199,35 @@ export default function BillingPage() {
     <MainLayout title="Account & Billing" subtitle="Cadance Core, Kira, usage, and family payments">
       <AccountBillingShell active={active} onChange={setActive}>
         {active === 'overview' && (
-          <>
-            <section className="rounded-lg border border-[#e5e8eb] bg-white p-5 shadow-sm">
-              <div className="flex flex-wrap items-start justify-between gap-4">
-                <div className="flex items-center gap-3">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-md bg-[#ff7a59] text-sm font-semibold text-white">
-                    {(account.name || 'S').slice(0, 1).toUpperCase()}
-                  </div>
-                  <div>
-                    <h2 className="text-[22px] font-semibold leading-none text-[#33475b]">{account.name}</h2>
-                  </div>
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setActive('plans')}
-                    className="h-9 rounded-full border border-[#cbd6e2] bg-white px-4 text-sm font-medium text-[#33475b] hover:bg-[#f5f8fa]"
-                  >
-                    Manage subscriptions
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setActive('locations')}
-                    className="h-9 rounded-full border border-[#cbd6e2] bg-white px-4 text-sm font-medium text-[#33475b] hover:bg-[#f5f8fa]"
-                  >
-                    Manage locations
-                  </button>
-                  <button
-                    type="button"
-                    disabled
-                    title="Live Cadance checkout is off in V1"
-                    className="h-9 rounded-full bg-[#ff7a59] px-4 text-sm font-semibold text-white"
-                  >
-                    Talk to Sales
-                  </button>
-                </div>
-              </div>
-
-              <p className="mt-4 text-sm text-[#516f90]">
-                Primary contact: <span className="text-[#33475b]">{account.contact || '—'}</span>
-                {account.email ? <span className="text-[#33475b]"> · {account.email}</span> : null}
-              </p>
-
-              <div className="mt-6 grid grid-cols-1 gap-8 lg:grid-cols-3">
-                <div>
-                  <p className="text-sm text-[#516f90]">Your subscription</p>
-                  <ul className="mt-3 space-y-2 text-sm text-[#33475b]">
-                    <li className="capitalize">Status — {cadanceStatus}</li>
-                    <li>
-                      Core — {formatMoney(CORE.pricePerLocation)}/location/mo
-                    </li>
-                    <li>
-                      Kira — {kiraEnabled ? 'enabled' : 'not enabled'} ({formatMoney(KIRA.pricePerLocation)}/location/mo)
-                    </li>
-                    <li>
-                      {locationsUsed == null ? '—' : locationsUsed} location
-                      {locationsUsed === 1 ? '' : 's'}
-                    </li>
-                  </ul>
-                </div>
-                <div>
-                  <p className="text-sm text-[#516f90]">Your Next Payment</p>
-                  <p className="mt-2 text-[28px] font-semibold leading-none text-[#33475b]">
-                    {formatMoney(invoicePreview.total, { cents: true })}
-                  </p>
-                  <p className="mt-2 text-sm text-[#516f90]">
-                    Preview: Core{kiraEnabled ? ' + Kira' : ''}
-                    {invoicePreview.overageSegments > 0 ? ' + SMS overage' : ''}. Checkout is off.
-                  </p>
-                  <p className="mt-3 text-sm text-[#33475b]">No card on file</p>
-                  <button
-                    type="button"
-                    onClick={() => setActive('transactions')}
-                    className="mt-2 text-sm font-medium text-[#0091ae] hover:underline"
-                  >
-                    View invoices
-                  </button>
-                  <p className="mt-2 text-xs text-[#516f90]">
-                    Family payments this month: {loadingBilling ? '—' : formatMoney(totalCollected)}. Outstanding:{' '}
-                    {loadingBilling ? '—' : formatMoney(outstanding)}.
-                  </p>
-                </div>
-                <div>
-                  <p className="text-sm text-[#516f90]">Next Renewal</p>
-                  <p className="mt-2 text-[28px] font-semibold leading-none text-[#33475b]">
-                    {billingSubscription.nextRenewalAt
-                      ? new Intl.DateTimeFormat('en-US', {
-                          month: 'short',
-                          day: 'numeric',
-                          year: 'numeric',
-                          timeZone: billingSubscription.billingTimezone || undefined,
-                        }).format(new Date(billingSubscription.nextRenewalAt))
-                      : '—'}
-                  </p>
-                  <p className="mt-2 text-sm text-[#516f90]">Billed monthly per location once Cadance checkout is on.</p>
-                  <p className="mt-1 text-sm text-[#516f90]">
-                    SMS overage at ${SMS_OVERAGE_RATE.toFixed(2)}/outbound segment after the allowance.
-                  </p>
-                </div>
-              </div>
-            </section>
-
-            <AlertList alerts={usage?.alerts} />
-
-            <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-              <UsageMeter
-                title="SMS Segments"
-                used={outboundSmsUsed}
-                limit={smsAllowance}
-                unit="outbound segments"
-                tier={
-                  usage?.cycle?.trial
-                    ? `${smsAllowance.toLocaleString()} outbound segments for the organisation during the trial`
-                    : `${smsAllowance.toLocaleString()} outbound included (${kiraEnabled ? 'Core + Kira' : 'Core only'}) × locations`
-                }
-                primaryLabel="View usage"
-                onPrimary={() => setActive('sms')}
-                secondaryLabel="Manage usage"
-                onSecondary={() => setActive('sms')}
-                note="Inbound and outbound are tracked. Only outbound draws the allowance. Extra outbound segments cost $0.03 each."
-              />
-              <UsageMeter
-                title="Call Minutes"
-                used={callMinutesUsed}
-                limit={null}
-                unit="connected minutes"
-                tier="Tracked for every connected call — staff and AI"
-                primaryLabel="View usage"
-                onPrimary={() => setActive('call-minutes')}
-                secondaryLabel="Manage usage"
-                onSecondary={() => setActive('call-minutes')}
-                note="No voice charge in V1. A transfer from AI to staff counts as one call; connected time is counted once."
-              />
-            </div>
-          </>
+          <BillingOverview
+            account={account}
+            overview={overview}
+            subscription={billingSubscription}
+            usage={usage}
+            invoices={invoices}
+            loading={loadingBilling}
+            error={billingError}
+            usageError={usageError}
+            familyPayments={
+              loadingBilling
+                ? 'Loading family payments…'
+                : `Family payments this month: ${formatMoney(totalCollected)}. Outstanding: ${formatMoney(outstanding)}.`
+            }
+            onNavigate={setActive}
+          />
         )}
 
         {active === 'plans' && (
-          <PlansTab kiraEnabled={kiraEnabled} locationCount={locationCount} />
+          <PlansTab
+            kiraEnabled={kiraEnabled}
+            locationCount={locationCount}
+            coreLocations={invoicePreview.mixed ? invoicePreview.coreLocations : null}
+            kiraLocations={invoicePreview.mixed ? invoicePreview.kiraLocations : null}
+            locations={overview.locations}
+            timeZone={overview.timeZone}
+            loading={loadingBilling}
+            error={billingError}
+          />
         )}
 
         {active === 'locations' && (
@@ -291,6 +238,7 @@ export default function BillingPage() {
             loading={loadingBilling}
             error={billingError}
             usage={usage}
+            overview={overview}
           />
         )}
         {active === 'sms' && (
@@ -300,7 +248,12 @@ export default function BillingPage() {
               used={outboundSmsUsed}
               limit={smsAllowance}
               unit="outbound segments"
-              tier={`${smsAllowance.toLocaleString()} outbound included this cycle`}
+              tier={`${smsAllowance.toLocaleString()} outbound included ${overview.trial ? 'for the whole trial' : 'this cycle'}`}
+              stats={usage ? [
+                { label: 'Remaining', value: overview.sms.remaining.toLocaleString() },
+                { label: 'Usage period', value: usagePeriodText(usage.cycle, overview.timeZone) },
+                { label: 'Days left', value: daysLeft(usage.cycle) ?? '—' },
+              ] : []}
               note="Track all inbound and outbound segments (staff, workflows, agents). Only outbound draws from the shared allowance. Overage is $0.03 per outbound segment."
             />
             <UsageByLocation usage={usage} mode="sms" loading={usageLoading} error={usageError} />
@@ -314,6 +267,16 @@ export default function BillingPage() {
               limit={null}
               unit="minutes"
               tier="No voice pricing in V1"
+              stats={usage ? [
+                {
+                  label: overview.calls.aiLimit != null ? 'AI minutes in trial' : 'AI minutes',
+                  value: overview.calls.aiLimit != null
+                    ? `${overview.calls.aiMinutes} of ${overview.calls.aiLimit}`
+                    : overview.calls.aiMinutes.toLocaleString(),
+                },
+                { label: 'Average call', value: averageCall(usage.activity?.organisation) },
+                { label: 'Usage period', value: usagePeriodText(usage.cycle, overview.timeZone) },
+              ] : []}
               note="Track all connected inbound and outbound minutes by location — staff and AI. Shown on the account for visibility; $0 on the Cadance invoice."
             />
             <UsageByLocation usage={usage} mode="calls" loading={usageLoading} error={usageError} />
@@ -323,10 +286,12 @@ export default function BillingPage() {
         {active === 'transactions' && (
           <div className="space-y-4">
             <CadanceInvoicePreview
+              preview={invoicePreview.mixed ? invoicePreview : null}
               locationCount={locationCount}
               kiraEnabled={kiraEnabled}
               outboundSmsUsed={outboundSmsUsed ?? 0}
               callMinutesUsed={callMinutesUsed}
+              trial={overview.trial}
             />
             <CadanceInvoices />
             <InvoicesTab payments={payments} loading={loadingBilling} />

@@ -9,20 +9,23 @@ export default function CadanceInvoicePreview({
   kiraEnabled = false,
   outboundSmsUsed = 0,
   callMinutesUsed = null,
+  preview: previewOverride = null,
+  trial = false,
 }) {
-  const preview = buildCadanceInvoicePreview({
+  const preview = previewOverride || buildCadanceInvoicePreview({
     locationCount,
     kiraEnabled,
     outboundSmsUsed,
   })
+  const showKira = previewOverride ? previewOverride.kiraLocations > 0 : kiraEnabled
 
   return (
     <section className="rounded-lg border border-[#e5e8eb] bg-white p-5 shadow-sm">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="text-[22px] font-semibold leading-none text-[#33475b]">Cadance invoice</h2>
+          <h2 className="text-[22px] font-semibold leading-none text-[#33475b]">{trial ? 'Estimated invoice after trial' : 'Cadance invoice'}</h2>
           <p className="mt-2 text-sm text-[#516f90]">
-            What the studio invoice shows in V1. Voice minutes are tracked but never charged.
+            {trial ? 'Nothing is due during the trial. This is the estimated monthly price afterwards.' : 'What the studio invoice shows in V1.'} Voice minutes are tracked but never charged.
           </p>
         </div>
         <p className="text-[28px] font-semibold leading-none text-[#33475b]">
@@ -37,7 +40,7 @@ export default function CadanceInvoicePreview({
             <span className="font-semibold text-[#33475b]">{formatMoney(line.amount, { cents: true })}</span>
           </li>
         ))}
-        {!kiraEnabled ? (
+        {!showKira ? (
           <li className="flex items-center justify-between gap-3 py-3 text-sm text-[#516f90]">
             <span>Kira add-on (not enabled)</span>
             <span>{formatMoney(0, { cents: true })}</span>
