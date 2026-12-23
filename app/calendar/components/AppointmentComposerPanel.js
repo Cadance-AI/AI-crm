@@ -193,6 +193,8 @@ const EMPTY_FORM = {
   end_time: "",
   all_day: false,
   selected_time_slots: [],
+  // Slots of the current save that are already booked while a later one waits on staff.
+  booked_count: 0,
   public_note: "",
   internal_note: "",
   title: "",
@@ -1609,6 +1611,7 @@ function AvailabilityPicker({
   selectedSlots,
   onToggleSlot,
   studioTz,
+  refreshKey,
 }) {
   /** Merged busy intervals for `date`, minutes from studio midnight */
   const [busyIntervalsMin, setBusyIntervalsMin] = useState([]);
@@ -1667,7 +1670,7 @@ function AvailabilityPicker({
         setBlockingEventCount(0);
       })
       .finally(() => setLoading(false));
-  }, [instructorId, date, studioTz, dayClosed, hoursLoading]);
+  }, [instructorId, date, studioTz, dayClosed, hoursLoading, refreshKey]);
 
   const availableSlots = useMemo(() => {
     if (dayClosed || hoursLoading) return [];
@@ -2073,11 +2076,10 @@ function WhenSection({
       ? current.filter((s) => s.start !== slot.start)
       : [...current, slot].sort((a, b) => a.start.localeCompare(b.start));
     setField("selected_time_slots", next);
-    const first = next[0];
-    if (first) {
-      setField("start_time", first.start);
-      setField("end_time", first.end);
-    }
+    // Unticking the last slot clears the time too — otherwise saving would fall
+    // back to the typed time and still book the slot that was just unticked.
+    setField("start_time", next[0]?.start || "");
+    setField("end_time", next[0]?.end || "");
   }
 
   return (
@@ -2102,6 +2104,7 @@ function WhenSection({
         selectedSlots={form.selected_time_slots}
         onToggleSlot={handleToggleSlot}
         studioTz={studioTz}
+        refreshKey={form.booked_count}
       />}
     </div>
   );
@@ -2481,7 +2484,7 @@ export default function AppointmentComposerPanel({
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState(null);
   // Set when the backend answers 409 needsUnallocatedConfirm — holds everything
-  // needed to re-post just the uncovered slots once staff confirm.
+  // needed to carry on from the uncovered slot once staff confirm.
   const [unallocatedPrompt, setUnallocatedPrompt] = useState(null);
   // Set when the backend answers 409 needsConflictConfirm — the teacher is already
   // booked at one or more of the requested times. Holds the clashes plus nearby openings.
@@ -2492,6 +2495,7 @@ export default function AppointmentComposerPanel({
     setActiveTab("Appointment");
     setShowEnrollmentWizard(false);
     setError(null);
+    setUnallocatedPrompt(null);
     setConflictPrompt(null);
     setLocationFetchFailed({});
     const seededEndTime = initialTime
@@ -3040,6 +3044,7 @@ export default function AppointmentComposerPanel({
   const handleSave = async () => {
     setError(null);
     setUnallocatedPrompt(null);
+    setConflictPrompt(null);
     setIsSaving(true);
 
     // Derive Package template ID and check billing type from selected enrollment
@@ -3324,150 +3329,165 @@ export default function AppointmentComposerPanel({
       endDateTime: studioWallTimeToUtcISO(form.date, slot.end, slotTz),
     }));
 
-    const results = await Promise.all(
-      payloads.map((p) => api.post("/api/calendar", p)),
-    );
-
-    continueAfterResults(payloads, results, slotTz);
+    await bookSlots({ slots, payloads, results: [], tz: slotTz });
   };
 
-  // Shared by the first save and by every retry: checks for teacher clashes first
-  // (nothing is charged for those), then for unallocated lessons, then finishes.
-  const continueAfterResults = (payloads, results, tz) => {
-    // The teacher is already booked: show the clashes and openings, and book
-    // nothing further until staff pick another time or confirm on purpose.
-    const clashing = results
-      .map((r, i) => ({ r, i }))
-      .filter(({ r }) => !r.success && r.errorData?.needsConflictConfirm);
-    if (clashing.length > 0) {
-      setConflictPrompt({
-        tz,
-        payloads,
-        results,
-        indexes: clashing.map(({ i }) => i),
-        conflicts: clashing.flatMap(({ r, i }) =>
-          (r.errorData.conflicts || []).map((c) => ({ ...c, slotIndex: i })),
-        ),
-        totalOccurrences: clashing.reduce(
-          (n, { r }) => n + (r.errorData.totalOccurrences || 1),
-          0,
-        ),
-      });
+  const slotTimeLabel = (payload, tz) =>
+    new Date(payload.startDateTime).toLocaleTimeString("en-US", {
+      timeZone: tz || undefined,
+      hour: "numeric",
+      minute: "2-digit",
+    });
+
+  // "6:00 PM is booked. " — so staff know what already went through before a prompt.
+  const bookedNote = ({ payloads, results, tz }) => {
+    if (results.length === 0) return "";
+    const times = results.map((_, i) => slotTimeLabel(payloads[i], tz));
+    return `${times.join(", ")} ${times.length === 1 ? "is" : "are"} booked. `;
+  };
+
+  // Books the slots one at a time, earliest first. Sent together they raced for a
+  // program's last lesson, so a later slot could take it and the earlier one was told
+  // nothing covered it. `run.results` holds the slots already booked, so carrying on
+  // after a prompt starts at the first one that isn't.
+  const bookSlots = async (run) => {
+    const { payloads, tz } = run;
+    const results = [...run.results];
+    setIsSaving(true);
+    setError(null);
+
+    while (results.length < payloads.length) {
+      const index = results.length;
+      const payload = run.allowUnallocated
+        ? { ...payloads[index], allowUnallocated: true }
+        : payloads[index];
+      const r = await api.post("/api/calendar", payload);
+      if (r.success) {
+        results.push(r);
+        continue;
+      }
+
+      const paused = { ...run, results };
+      if (r.errorData?.needsConflictConfirm) {
+        // The teacher is already booked: show the clash and openings (nothing is
+        // charged for it) until staff pick another time or confirm on purpose.
+        setConflictPrompt({
+          ...paused,
+          conflicts: r.errorData.conflicts || [],
+          totalOccurrences: r.errorData.totalOccurrences || 1,
+        });
+      } else if (r.errorData?.needsUnallocatedConfirm) {
+        // The backend refuses to book a lesson no program covers until staff say so.
+        // If nothing covers this slot nothing covers the ones after it, so ask once
+        // for all of them; a repeating slot is its own series and is asked about alone.
+        const remaining = payloads.length - index;
+        const askForAll = remaining > 1 && !payload.recurrence?.enabled;
+        setUnallocatedPrompt({
+          ...paused,
+          askForAll,
+          message:
+            bookedNote(paused) +
+            (askForAll
+              ? `${r.errorData.customerName || "This student"} has no package, membership, or credit that covers the ${results.length > 0 ? "other " : ""}${remaining} lessons. Book them as unallocated? Nothing is charged now — the next package purchased will claim them automatically.`
+              : r.error),
+        });
+      } else {
+        const reason = r.error || "Failed to save. Please try again.";
+        setError(
+          results.length > 0
+            ? `${bookedNote(paused)}${slotTimeLabel(payload, tz)} was not booked: ${reason}`
+            : reason,
+        );
+      }
+
+      // Leave only the slots still to book in the form, so saving again can't
+      // repeat the booked ones, and show the booked ones on the calendar now.
+      if (results.length > 0) {
+        const rest = run.slots.slice(index);
+        setForm((prev) => ({
+          ...prev,
+          selected_time_slots: rest,
+          start_time: rest[0].start,
+          end_time: rest[0].end,
+          booked_count: index,
+        }));
+        notifyCreated(results);
+      }
       setIsSaving(false);
       return;
     }
 
-    // The backend refuses to book a lesson no program covers until staff say so.
-    // Only the slots that actually came back needing confirmation are retried —
-    // on a partially covered booking the others are already created, and
-    // re-posting them would duplicate the lesson.
-    const needsConfirm = results
-      .map((r, i) => ({ r, i }))
-      .filter(({ r }) => !r.success && r.errorData?.needsUnallocatedConfirm);
-
-    if (needsConfirm.length > 0) {
-      setUnallocatedPrompt({
-        message: needsConfirm[0].r.error,
-        count: needsConfirm.length,
-        payloads,
-        results,
-        indexes: needsConfirm.map(({ i }) => i),
-      });
-      setIsSaving(false);
-      return;
-    }
-
-    finishSave(results);
+    notifyCreated(results);
+    onClose();
+    setIsSaving(false);
   };
 
-  // Re-post only the slots that need confirming, merge them back into the
-  // original result set, and finish as though they had succeeded first time.
+  // Carry on from the slot that needed confirming.
+  const resumeSlots = (prompt, slotChanges, runChanges = {}) => {
+    const index = prompt.results.length;
+    const payloads = [...prompt.payloads];
+    payloads[index] = { ...payloads[index], ...slotChanges };
+    return bookSlots({
+      slots: prompt.slots,
+      payloads,
+      results: prompt.results,
+      tz: prompt.tz,
+      allowUnallocated: prompt.allowUnallocated,
+      ...runChanges,
+    });
+  };
+
   const confirmUnallocated = async () => {
     const prompt = unallocatedPrompt;
     if (!prompt) return;
     setUnallocatedPrompt(null);
-    setIsSaving(true);
-    setError(null);
-
-    const retried = await Promise.all(
-      prompt.indexes.map((i) =>
-        api.post("/api/calendar", {
-          ...prompt.payloads[i],
-          allowUnallocated: true,
-        }),
-      ),
+    await resumeSlots(
+      prompt,
+      { allowUnallocated: true },
+      prompt.askForAll ? { allowUnallocated: true } : {},
     );
-    const merged = [...prompt.results];
-    prompt.indexes.forEach((slotIndex, k) => {
-      merged[slotIndex] = retried[k];
-    });
-
-    finishSave(merged);
   };
 
-  // Re-post the clashing slots, either unchanged but explicitly allowed (booking
-  // over the clash), or moved to a suggested opening (single-date bookings only).
+  // Saying no with some slots already booked finishes the booking with just those.
+  const dismissUnallocated = () => {
+    const someBooked = unallocatedPrompt?.results.length > 0;
+    setUnallocatedPrompt(null);
+    if (someBooked) onClose();
+  };
+
+  // Book the clashing slot, either unchanged but explicitly allowed (booking over
+  // the clash), or moved to a suggested opening (single-date bookings only).
   const retryConflicts = async ({ move = null } = {}) => {
     const prompt = conflictPrompt;
     if (!prompt) return;
     setConflictPrompt(null);
-    setIsSaving(true);
-    setError(null);
-
-    const retried = await Promise.all(
-      prompt.indexes.map((i) =>
-        api.post("/api/calendar", {
-          ...prompt.payloads[i],
-          ...(move
-            ? { startDateTime: move.startDateTime, endDateTime: move.endDateTime }
-            : { allowConflicts: true }),
-        }),
-      ),
+    await resumeSlots(
+      prompt,
+      move
+        ? { startDateTime: move.startDateTime, endDateTime: move.endDateTime }
+        : { allowConflicts: true },
     );
-    const merged = [...prompt.results];
-    const payloads = [...prompt.payloads];
-    prompt.indexes.forEach((slotIndex, k) => {
-      merged[slotIndex] = retried[k];
-      if (move) {
-        payloads[slotIndex] = {
-          ...payloads[slotIndex],
-          startDateTime: move.startDateTime,
-          endDateTime: move.endDateTime,
-        };
-      }
-    });
-    continueAfterResults(payloads, merged, prompt.tz);
   };
 
-  const finishSave = (results) => {
-    const firstFailure = results.find((r) => !r.success);
-
-    if (!firstFailure) {
-      // Resolve the selected member IDs to names now, while we still have the full
-      // customer object — the calendar GET response does not populate member sub-docs.
-      const selCustomer = rawCustomers.find((c) => String(c._id) === form.customer_id);
-      const selMemberNames = (selCustomer?.members || [])
-        .filter((m) => form.member_ids?.map(String).includes(String(m._id)))
-        .map((m) => m.name)
-        .filter(Boolean);
-      if (form.customer_id && selMemberNames.length > 0) {
-        const memberMap = {};
-        results.forEach((r) => {
-          const d = r.data;
-          const id = d?.calendarEvent?._id ?? d?._id ?? d?.id;
-          if (r.success && id) {
-            memberMap[String(id)] = { [String(form.customer_id)]: selMemberNames };
-          }
-        });
-        onCreated?.(Object.keys(memberMap).length > 0 ? memberMap : null);
-      } else {
-        onCreated?.();
-      }
-      onClose();
-    } else {
-      setError(firstFailure.error || "Failed to save. Please try again.");
+  const notifyCreated = (results) => {
+    // Resolve the selected member IDs to names now, while we still have the full
+    // customer object — the calendar GET response does not populate member sub-docs.
+    const selCustomer = rawCustomers.find((c) => String(c._id) === form.customer_id);
+    const selMemberNames = (selCustomer?.members || [])
+      .filter((m) => form.member_ids?.map(String).includes(String(m._id)))
+      .map((m) => m.name)
+      .filter(Boolean);
+    if (!form.customer_id || selMemberNames.length === 0) {
+      onCreated?.();
+      return;
     }
-    setIsSaving(false);
+    const memberMap = {};
+    results.forEach((r) => {
+      const d = r.data;
+      const id = d?.calendarEvent?._id ?? d?._id ?? d?.id;
+      if (id) memberMap[String(id)] = { [String(form.customer_id)]: selMemberNames };
+    });
+    onCreated?.(Object.keys(memberMap).length > 0 ? memberMap : null);
   };
 
   const privateServices = useMemo(
@@ -3740,10 +3760,10 @@ export default function AppointmentComposerPanel({
               </button>
               <button
                 type="button"
-                onClick={() => setUnallocatedPrompt(null)}
+                onClick={dismissUnallocated}
                 className="h-8 px-3 rounded-lg border border-border bg-background text-[11px] font-semibold text-foreground hover:bg-muted/40 transition-colors"
               >
-                Cancel
+                {unallocatedPrompt.results.length > 0 ? "Don't book the rest" : "Cancel"}
               </button>
             </div>
           </div>
