@@ -586,7 +586,8 @@ function TemplateDialog({ open, onClose, template, products, eventTypes, onRefre
   )
 }
 
-export function SavedTemplatesTab() {
+/** `refreshKey`: change it to reload the list, e.g. after a purchase was saved as a template. */
+export function SavedTemplatesTab({ refreshKey = 0 }) {
   const [rows, setRows] = useState([])
   const selection = useRowSelection(rows)
   const { clearSelection } = selection
@@ -615,7 +616,7 @@ export function SavedTemplatesTab() {
     } finally { setLoading(false); clearSelection() }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
-  useEffect(() => { const t = setTimeout(() => load(search), 250); return () => clearTimeout(t) }, [search, load])
+  useEffect(() => { const t = setTimeout(() => load(search), 250); return () => clearTimeout(t) }, [search, load, refreshKey])
 
   async function openEdit(row) {
     const res = await api.get(`/api/purchase-template/${row._id}`)
