@@ -27,6 +27,8 @@ import {
   clampVapiLlmTemperature,
   getVapiLlmOption,
   getVapiTtsOption,
+  remapRetiredVapiLlmId,
+  remapRetiredVapiTtsId,
   vapiLlmLabel,
   vapiLlmSupportsTemperature,
   vapiTtsKeepsPersonaVoice,
@@ -254,8 +256,8 @@ export default function PersonasTab({
     setSpeed(clampVapiElevenLabsSpeedForUi(persona.speed ?? VAPI_ELEVENLABS_VOICE_DEFAULTS.speed))
     setStyle(persona.style ?? VAPI_ELEVENLABS_VOICE_DEFAULTS.style)
     setUseSpeakerBoost(persona.useSpeakerBoost ?? true)
-    setTtsModelId(persona.ttsModelId || DEFAULT_VAPI_ELEVENLABS_TTS_MODEL_ID)
-    setLlmModel(persona.llmModel || 'gpt-4o-mini')
+    setTtsModelId(remapRetiredVapiTtsId(persona.ttsModelId || DEFAULT_VAPI_ELEVENLABS_TTS_MODEL_ID))
+    setLlmModel(remapRetiredVapiLlmId(persona.llmModel || 'gpt-4o-mini'))
     setTemperature(clampVapiLlmTemperature(persona.temperature ?? 0.65))
   }
 
@@ -304,8 +306,8 @@ export default function PersonasTab({
         speed: clampVapiElevenLabsSpeedForUi(Number(speed)),
         style: Number(style),
         useSpeakerBoost: Boolean(useSpeakerBoost),
-        ttsModelId: ttsModelId || DEFAULT_VAPI_ELEVENLABS_TTS_MODEL_ID,
-        llmModel: llmModel || 'gpt-4o-mini',
+        ttsModelId: remapRetiredVapiTtsId(ttsModelId || DEFAULT_VAPI_ELEVENLABS_TTS_MODEL_ID),
+        llmModel: remapRetiredVapiLlmId(llmModel || 'gpt-4o-mini'),
         temperature: clampVapiLlmTemperature(Number(temperature)),
         ...toLocationPayload(locationID),
       }
@@ -760,7 +762,7 @@ export default function PersonasTab({
                 <div className="rounded-lg border border-border/60 bg-muted/20 p-3 space-y-3">
                   <p className="text-xs font-semibold text-foreground">LLM settings</p>
                   <p className="text-[11px] text-muted-foreground">
-                    OpenAI models Vapi supports for live calls. Newer models can be stronger but slower or more expensive.
+                    Calling models Vapi supports for live calls. Newer models can be stronger but slower or more expensive.
                   </p>
                   <div className="space-y-1.5">
                     <label className="text-xs font-medium text-foreground">Model</label>
@@ -790,7 +792,7 @@ export default function PersonasTab({
                     </div>
                     {!vapiLlmSupportsTemperature(llmModel) && (
                       <p className="text-[10px] text-muted-foreground">
-                        This model ignores temperature (reasoning family).
+                        This model does not use the temperature slider.
                       </p>
                     )}
                   </div>

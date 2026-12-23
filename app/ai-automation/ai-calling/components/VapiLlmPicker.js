@@ -5,6 +5,7 @@ import { Select } from '@/components/ui/select'
 import {
   VAPI_LLM_OPTION_GROUPS,
   getVapiLlmOption,
+  remapRetiredVapiLlmId,
   vapiLlmOptionsWithSaved,
 } from '@/lib/vapiVoice'
 
@@ -47,7 +48,7 @@ export default function VapiLlmPicker({
   disabled = false,
   className,
 }) {
-  const resolvedValue = value || 'gpt-4o-mini'
+  const resolvedValue = remapRetiredVapiLlmId(value || 'gpt-4o-mini')
   const options = vapiLlmOptionsWithSaved(resolvedValue)
   const groups = groupOptions(options)
   const selected = getVapiLlmOption(resolvedValue) || options.find((opt) => opt.value === resolvedValue) || null

@@ -5,6 +5,7 @@ import { Select } from '@/components/ui/select'
 import {
   VAPI_TTS_OPTION_GROUPS,
   getVapiTtsOption,
+  remapRetiredVapiTtsId,
   vapiTtsOptionsWithSaved,
 } from '@/lib/vapiVoice'
 
@@ -47,7 +48,7 @@ export default function VapiTtsPicker({
   disabled = false,
   className,
 }) {
-  const resolvedValue = value || 'eleven_v3'
+  const resolvedValue = remapRetiredVapiTtsId(value || 'eleven_v3')
   const options = vapiTtsOptionsWithSaved(resolvedValue)
   const groups = groupOptions(options)
   const selected = getVapiTtsOption(resolvedValue) || options.find((opt) => opt.value === resolvedValue) || null
