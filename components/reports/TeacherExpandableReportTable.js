@@ -25,7 +25,8 @@ function attendanceBadge(group) {
     const attendances = group.attendanceCount ?? 0
     return `${classes} class${classes === 1 ? '' : 'es'} · ${attendances} attendance${attendances === 1 ? '' : 's'}`
   }
-  const lessons = group.attendanceCount ?? group.sessionCount ?? group.studentCount ?? 0
+  // Sessions, not attendances: a couple in one lesson is still one lesson.
+  const lessons = group.sessionCount ?? group.attendanceCount ?? group.studentCount ?? 0
   return `${group.studentCount} student${group.studentCount === 1 ? '' : 's'} · ${lessons} lesson${lessons === 1 ? '' : 's'}`
 }
 
