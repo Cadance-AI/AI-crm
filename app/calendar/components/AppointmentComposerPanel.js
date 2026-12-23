@@ -193,8 +193,10 @@ const EMPTY_FORM = {
   end_time: "",
   all_day: false,
   selected_time_slots: [],
-  // Slots of the current save that are already booked while a later one waits on staff.
-  booked_count: 0,
+  // Start of the ticked slot the teacher turned out to be booked at, while staff decide.
+  clash_start: "",
+  // Goes up when a save stops part-way, so the availability grid reloads.
+  availability_version: 0,
   public_note: "",
   internal_note: "",
   title: "",
@@ -2070,8 +2072,10 @@ function WhenSection({
   studioTz,
 }) {
   function handleToggleSlot(slot) {
-    const current = form.selected_time_slots || [];
-    const exists = current.some((s) => s.start === slot.start);
+    const ticked = form.selected_time_slots || [];
+    const exists = ticked.some((s) => s.start === slot.start);
+    // Picking a time while the clash warning is open replaces the clashing slot.
+    const current = ticked.filter((s) => s.start !== form.clash_start);
     const next = exists
       ? current.filter((s) => s.start !== slot.start)
       : [...current, slot].sort((a, b) => a.start.localeCompare(b.start));
@@ -2104,7 +2108,7 @@ function WhenSection({
         selectedSlots={form.selected_time_slots}
         onToggleSlot={handleToggleSlot}
         studioTz={studioTz}
-        refreshKey={form.booked_count}
+        refreshKey={form.availability_version}
       />}
     </div>
   );
@@ -2519,8 +2523,15 @@ export default function AppointmentComposerPanel({
     });
   }, [open, initialDate, initialTime, initialInstructorId, initialDuration]);
 
-  const setField = (key, value) =>
+  const setField = (key, value) => {
+    // New times make an open clash warning out of date.
+    if (key === "selected_time_slots") {
+      setConflictPrompt(null);
+      setForm((prev) => ({ ...prev, selected_time_slots: value, clash_start: "" }));
+      return;
+    }
     setForm((prev) => ({ ...prev, [key]: value }));
+  };
 
   const handleTabChange = (key) => {
     setActiveTab(key);
@@ -3402,17 +3413,20 @@ export default function AppointmentComposerPanel({
 
       // Leave only the slots still to book in the form, so saving again can't
       // repeat the booked ones, and show the booked ones on the calendar now.
-      if (results.length > 0) {
-        const rest = run.slots.slice(index);
-        setForm((prev) => ({
-          ...prev,
-          selected_time_slots: rest,
-          start_time: rest[0].start,
-          end_time: rest[0].end,
-          booked_count: index,
-        }));
-        notifyCreated(results);
-      }
+      const rest = run.slots.slice(index);
+      setForm((prev) => ({
+        ...prev,
+        ...(results.length > 0
+          ? {
+              selected_time_slots: rest,
+              start_time: rest[0].start,
+              end_time: rest[0].end,
+            }
+          : {}),
+        clash_start: r.errorData?.needsConflictConfirm ? rest[0].start : "",
+        availability_version: prev.availability_version + 1,
+      }));
+      if (results.length > 0) notifyCreated(results);
       setIsSaving(false);
       return;
     }
@@ -3467,6 +3481,25 @@ export default function AppointmentComposerPanel({
         ? { startDateTime: move.startDateTime, endDateTime: move.endDateTime }
         : { allowConflicts: true },
     );
+  };
+
+  // "Choose another time": untick the clashing slot. The grid no longer offers it, so
+  // staff could not untick it themselves and it would be sent again with the new time.
+  const dismissConflict = () => {
+    setConflictPrompt(null);
+    setForm((prev) => {
+      const ticked = prev.selected_time_slots || [];
+      const rest = ticked.filter((s) => s.start !== prev.clash_start);
+      // A typed time has no ticked slot; it stays for staff to edit.
+      if (rest.length === ticked.length) return { ...prev, clash_start: "" };
+      return {
+        ...prev,
+        selected_time_slots: rest,
+        start_time: rest[0]?.start || "",
+        end_time: rest[0]?.end || "",
+        clash_start: "",
+      };
+    });
   };
 
   const notifyCreated = (results) => {
@@ -3775,7 +3808,7 @@ export default function AppointmentComposerPanel({
             prompt={conflictPrompt}
             onMove={(slot) => retryConflicts({ move: slot })}
             onBookAnyway={() => retryConflicts()}
-            onDismiss={() => setConflictPrompt(null)}
+            onDismiss={dismissConflict}
           />
         )}
 
