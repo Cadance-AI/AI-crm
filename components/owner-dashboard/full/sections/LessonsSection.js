@@ -5,10 +5,10 @@ import DetailsButton from '@/components/owner-dashboard/widgets/DetailsButton'
 import CardFrame from '../CardFrame'
 import { Dash, Empty, SectionHead, num } from '../chrome'
 import { Cell, DataTable, DrillAccordion, Fill, RankedBars, Row, TrendArea } from '../viz'
-import { formatDate } from '@/lib/utils'
+import { formatLessonDate } from '@/lib/utils'
 
 const LESSON_COLUMNS = [
-  { key: 'date', label: 'Date', format: (v) => formatDate(v) || '—' },
+  { key: 'date', label: 'Date', format: (v) => formatLessonDate(v) || '—' },
   { key: 'studio', label: 'Studio' },
   { key: 'teacher', label: 'Instructor' },
   { key: 'title', label: 'Lesson' },
@@ -16,7 +16,7 @@ const LESSON_COLUMNS = [
 ]
 
 const TEACHER_COLUMNS = [
-  { key: 'date', label: 'Date', format: (v) => formatDate(v) || '—' },
+  { key: 'date', label: 'Date', format: (v) => formatLessonDate(v) || '—' },
   { key: 'teacher', label: 'Instructor' },
   { key: 'studio', label: 'Studio' },
   { key: 'title', label: 'Lesson' },
@@ -24,7 +24,7 @@ const TEACHER_COLUMNS = [
 ]
 
 const CURRICULUM_COLUMNS = [
-  { key: 'date', label: 'Date', format: (v) => formatDate(v) || '—' },
+  { key: 'date', label: 'Date', format: (v) => formatLessonDate(v) || '—' },
   { key: 'studio', label: 'Studio' },
   { key: 'teacher', label: 'Instructor' },
   { key: 'tier', label: 'Curriculum Tier' },
