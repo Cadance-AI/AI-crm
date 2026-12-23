@@ -22,7 +22,7 @@ import { toStudioLocalDate, formatStudioDate, formatStudioTime, studioNow } from
 import { describeBooking, escapeHtml } from "@/lib/booking-info";
 import { deriveEffectiveStatus } from "@/lib/eventStatus";
 import { countLessons, isCountedEvent } from "@/lib/lesson-counts";
-import { attendingCount, attendingNames } from "@/lib/classAttendance";
+import { attendingCount, attendingNames, bookedNames } from "@/lib/classAttendance";
 import { loadCalendarEvents } from "@/lib/calendar-events";
 import { buildPackageSessionOrder, resolveEventPayment } from "@/lib/event-payment";
 import { getCurrentUserId, getEffectiveBranch } from "@/lib/auth";
@@ -312,8 +312,9 @@ function transformAppointments(appointments, colorMap, memberSelections = {}, me
     // used for the brief window before the refetch returns the persisted memberIDs.
     const refMembers = memberSelections[apptId] || {};
     // One name per person in the room. A partner is a member on the account, not a
-    // second customer, and the chip count has to include them.
-    const customerNames = attendingNames(appt);
+    // second customer, and the chip count has to include them. A private lesson is
+    // labelled with these names, so a no-show keeps them.
+    const customerNames = appt.type === "lesson" ? attendingNames(appt) : bookedNames(appt);
     if (!customerNames.length && Object.keys(refMembers).length) {
       for (const names of Object.values(refMembers)) {
         for (const name of names || []) if (name) customerNames.push(name);
@@ -1454,9 +1455,10 @@ function AppointmentTimedEventRows({ event, compact = false }) {
     return m ? `${h}h ${m}m` : `${h}h`;
   })();
 
-  const firstCustomer =
+  // Everyone on the lesson: a couple is two names, and both belong on the card.
+  const peopleLabel =
     Array.isArray(customerNames) && customerNames.length > 0
-      ? customerNames[0]
+      ? customerNames.join(" & ")
       : null;
 
   // A to-do's column already identifies the teacher, so the secondary line is
@@ -1495,7 +1497,7 @@ function AppointmentTimedEventRows({ event, compact = false }) {
     ? event.title || "To-do"
     : isGroupClass
       ? event.title || "Group class"
-      : firstCustomer || event.title || null;
+      : peopleLabel || event.title || null;
 
   return (
     <div className="h-full min-h-0 flex flex-col gap-px overflow-hidden">
