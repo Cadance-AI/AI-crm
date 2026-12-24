@@ -1,6 +1,6 @@
 'use client'
 
-import { AlertTriangle } from 'lucide-react'
+import { AlertTriangle, Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -33,6 +33,7 @@ export function ConfirmDialog({
   description,
   warnings = [],
   confirmLabel = 'Confirm',
+  busyLabel = 'Working…',
   cancelLabel = 'Cancel',
   tone = 'default',
   busy = false,
@@ -41,7 +42,7 @@ export function ConfirmDialog({
 }) {
   return (
     <Dialog open={open} onClose={busy ? undefined : onCancel} maxWidth="sm">
-      <DialogContent className="space-y-4">
+      <DialogContent className="space-y-4" aria-busy={busy || undefined}>
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           {description ? <DialogDescription>{description}</DialogDescription> : null}
@@ -58,6 +59,13 @@ export function ConfirmDialog({
           </ul>
         )}
 
+        {busy ? (
+          <p className="flex items-center gap-2 rounded-md bg-[#f5f8fa] px-3 py-2 text-sm text-[#33475b]" role="status">
+            <Loader2 className="h-4 w-4 animate-spin text-[#0091ae]" aria-hidden />
+            {busyLabel}
+          </p>
+        ) : null}
+
         <DialogFooter className="gap-2 sm:gap-0">
           <Button type="button" variant="outline" onClick={onCancel} disabled={busy}>
             {cancelLabel}
@@ -65,11 +73,16 @@ export function ConfirmDialog({
           <Button
             type="button"
             variant={tone === 'destructive' ? 'destructive' : 'default'}
-            onClick={onConfirm}
+            onClick={busy ? undefined : onConfirm}
             disabled={busy}
             autoFocus
           >
-            {confirmLabel}
+            {busy ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+                {busyLabel}
+              </>
+            ) : confirmLabel}
           </Button>
         </DialogFooter>
       </DialogContent>

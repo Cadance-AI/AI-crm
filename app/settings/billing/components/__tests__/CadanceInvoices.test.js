@@ -4,8 +4,10 @@ import CadanceInvoices, { downloadInvoicePdf } from '../CadanceInvoices'
 
 const get = vi.fn()
 
+const post = vi.fn()
+
 vi.mock('@/lib/api', () => ({
-  default: { get: (...args) => get(...args) },
+  default: { get: (...args) => get(...args), post: (...args) => post(...args) },
   getApiBaseUrl: () => 'http://api.test',
 }))
 
@@ -58,6 +60,7 @@ const invoices = [
 describe('CadanceInvoices', () => {
   beforeEach(() => {
     get.mockReset()
+    post.mockReset()
   })
 
   it('lists issued invoices with type, tax, totals, and linked corrections', async () => {
@@ -81,6 +84,46 @@ describe('CadanceInvoices', () => {
     expect(within(credit).getByText('Credit note')).toBeTruthy()
     expect(within(credit).getByText('For CAD-000001')).toBeTruthy()
     expect(within(credit).getByText('-$50.00')).toBeTruthy()
+  })
+
+  it('locks the pay dialog while checkout is opening', async () => {
+    get.mockResolvedValue({
+      success: true,
+      data: { invoices: [{ ...invoices[0], paymentStatus: 'unpaid' }] },
+    })
+    let finish
+    post.mockImplementation(() => new Promise((resolve) => {
+      finish = resolve
+    }))
+    const assign = vi.fn()
+    const originalLocation = window.location
+    Object.defineProperty(window, 'location', { configurable: true, value: { ...originalLocation, assign } })
+
+    render(<CadanceInvoices cardCheckout />)
+    fireEvent.click(await screen.findByText('Pay'))
+    fireEvent.click(screen.getByText('Continue to payment'))
+
+    expect(await screen.findAllByText('Opening checkout…')).toHaveLength(2)
+    expect(screen.getByRole('button', { name: 'Cancel' }).disabled).toBe(true)
+    expect(screen.getByRole('button', { name: 'Opening checkout…' }).disabled).toBe(true)
+
+    finish({ success: true, data: { checkoutUrl: 'https://checkout.stripe.test/session' } })
+    await waitFor(() => expect(assign).toHaveBeenCalledWith('https://checkout.stripe.test/session'))
+    expect(screen.getByRole('button', { name: 'Opening checkout…' }).disabled).toBe(true)
+    Object.defineProperty(window, 'location', { configurable: true, value: originalLocation })
+  })
+
+  it('shows Pay for unpaid invoices when sandbox checkout is on', async () => {
+    get.mockResolvedValue({
+      success: true,
+      data: { invoices: [{ ...invoices[0], paymentStatus: 'unpaid' }, { ...invoices[2], paymentStatus: 'not_applicable' }] },
+    })
+    render(<CadanceInvoices cardCheckout />)
+    const core = (await screen.findByText('CAD-000001')).closest('tr')
+    expect(within(core).getByText('Unpaid')).toBeTruthy()
+    expect(within(core).getByText('Pay')).toBeTruthy()
+    const credit = screen.getByText('CAD-000003').closest('tr')
+    expect(within(credit).queryByText('Pay')).toBeNull()
   })
 
   it('shows line items and the tax line when an invoice is opened', async () => {

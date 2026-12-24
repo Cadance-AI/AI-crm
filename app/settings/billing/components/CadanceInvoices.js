@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Download, FileText } from 'lucide-react'
 import api, { getApiBaseUrl } from '@/lib/api'
 import { getEffectiveBranch, getToken } from '@/lib/auth'
+import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { formatMoney } from './billingData'
 import { TableSkeleton } from './BillingSkeletons'
 
@@ -59,13 +60,32 @@ export async function downloadInvoicePdf(invoice, { fetchImpl = fetch, baseUrl =
   URL.revokeObjectURL(url)
 }
 
-export default function CadanceInvoices() {
+function paymentLabel(invoice) {
+  if (invoice.paymentStatus === 'paid') return 'Paid'
+  if (invoice.paymentStatus === 'failed') return 'Failed'
+  if (invoice.paymentStatus === 'not_applicable') return '—'
+  return 'Unpaid'
+}
+
+function canPay(invoice, cardCheckout) {
+  return Boolean(
+    cardCheckout &&
+    invoice.paymentStatus !== 'paid' &&
+    invoice.paymentStatus !== 'not_applicable' &&
+    Number(invoice.total) >= 0.5,
+  )
+}
+
+export default function CadanceInvoices({ cardCheckout = false, onPaid }) {
   const [invoices, setInvoices] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [downloadError, setDownloadError] = useState('')
+  const [payError, setPayError] = useState('')
   const [downloading, setDownloading] = useState(null)
   const [expanded, setExpanded] = useState(null)
+  const [pendingPay, setPendingPay] = useState(null)
+  const [paying, setPaying] = useState(false)
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -106,9 +126,10 @@ export default function CadanceInvoices() {
       </p>
 
       {downloadError ? <p className="mt-3 rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{downloadError}</p> : null}
+      {payError ? <p className="mt-3 rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{payError}</p> : null}
 
       {loading ? (
-        <TableSkeleton label="Loading invoices" columns={7} />
+        <TableSkeleton label="Loading invoices" columns={9} />
       ) : error ? (
         <div className="mt-4 flex flex-wrap items-center gap-3">
           <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>
@@ -132,6 +153,7 @@ export default function CadanceInvoices() {
                 <th className="px-3 py-2 font-medium">Period</th>
                 <th className="px-3 py-2 font-medium">Tax</th>
                 <th className="px-3 py-2 text-right font-medium">Total</th>
+                <th className="px-3 py-2 font-medium">Payment</th>
                 <th className="px-3 py-2 text-right font-medium">PDF</th>
               </tr>
             </thead>
@@ -144,17 +166,61 @@ export default function CadanceInvoices() {
                   onToggle={() => setExpanded(expanded === invoice._id ? null : invoice._id)}
                   onDownload={() => onDownload(invoice)}
                   downloading={downloading === invoice._id}
+                  cardCheckout={cardCheckout}
+                  onPay={() => {
+                    setPayError('')
+                    setPendingPay(invoice)
+                  }}
                 />
               ))}
             </tbody>
           </table>
         </div>
       )}
+
+      <ConfirmDialog
+        open={Boolean(pendingPay)}
+        title={pendingPay ? `Pay ${pendingPay.invoiceNumber}?` : 'Pay invoice?'}
+        description={
+          pendingPay
+            ? `Sandbox card checkout will charge ${formatMoney(pendingPay.total, { cents: true })} for this Cadance invoice.`
+            : ''
+        }
+        warnings={['Credits are added only after payment succeeds. Cancelling checkout leaves the invoice unpaid.']}
+        confirmLabel="Continue to payment"
+        busyLabel="Opening checkout…"
+        busy={paying}
+        onConfirm={async () => {
+          if (!pendingPay || paying) return
+          setPaying(true)
+          setPayError('')
+          const res = await api.post(`/api/organisation/cadance-invoices/${pendingPay._id}/pay`, {})
+          if (!res.success) {
+            setPaying(false)
+            setPendingPay(null)
+            setPayError(res.error || res.message || 'Could not start checkout')
+            return
+          }
+          if (res.data?.checkoutUrl) {
+            window.location.assign(res.data.checkoutUrl)
+            return
+          }
+          setPaying(false)
+          setPendingPay(null)
+          if (res.data?.paid) {
+            await load()
+            onPaid?.()
+          }
+        }}
+        onCancel={() => {
+          if (!paying) setPendingPay(null)
+        }}
+      />
     </section>
   )
 }
 
-function InvoiceRows({ invoice, expanded, onToggle, onDownload, downloading }) {
+function InvoiceRows({ invoice, expanded, onToggle, onDownload, downloading, cardCheckout, onPay }) {
   const zone = invoice.snapshot?.billingTimezone
   return (
     <>
@@ -180,6 +246,18 @@ function InvoiceRows({ invoice, expanded, onToggle, onDownload, downloading }) {
         <td className={`px-3 py-2.5 text-right font-medium ${invoice.total < 0 ? 'text-emerald-700' : 'text-[#33475b]'}`}>
           {formatMoney(invoice.total, { cents: true })}
         </td>
+        <td className="px-3 py-2.5 text-[#33475b]">
+          <span>{paymentLabel(invoice)}</span>
+          {canPay(invoice, cardCheckout) ? (
+            <button
+              type="button"
+              onClick={onPay}
+              className="ml-2 text-xs font-medium text-[#0091ae] hover:underline"
+            >
+              Pay
+            </button>
+          ) : null}
+        </td>
         <td className="px-3 py-2.5 text-right">
           <button
             type="button"
@@ -195,7 +273,7 @@ function InvoiceRows({ invoice, expanded, onToggle, onDownload, downloading }) {
       </tr>
       {expanded ? (
         <tr className="border-b border-[#e5e8eb] bg-[#f9fbfc]">
-          <td colSpan={8} className="px-3 py-3">
+          <td colSpan={9} className="px-3 py-3">
             <ul className="divide-y divide-[#eaf0f6]">
               {(invoice.lineItems || []).map((line, index) => (
                 <li key={`${line.code}-${index}`} className="flex justify-between gap-3 py-1.5 text-sm">

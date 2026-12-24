@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useMemo, useState } from 'react'
+import { useRouter } from 'next/navigation'
 import MainLayout from '@/components/layout/MainLayout'
 import { getCurrentUser, getEffectiveBranch } from '@/lib/auth'
 import api from '@/lib/api'
@@ -17,6 +18,7 @@ import { buildBillingOverview, usagePeriodText } from './components/overviewData
 import { averageCall, daysLeft } from './components/usageDetails'
 import CadanceInvoices from './components/CadanceInvoices'
 import CreditPurchase from './components/CreditPurchase'
+import CheckoutNotice from './components/CheckoutNotice'
 import { Bone, CardSkeleton, MeterSkeleton } from './components/BillingSkeletons'
 import { BouncedCheckFeeSettings } from './components/OverviewTab'
 import {
@@ -66,6 +68,8 @@ export default function BillingPage() {
   const [invoices, setInvoices] = useState({ rows: [], total: 0, loading: true, error: '' })
   const [credits, setCredits] = useState(null)
   const [creditLocation, setCreditLocation] = useState('')
+  const [checkoutNotice, setCheckoutNotice] = useState(null)
+  const router = useRouter()
 
   useEffect(() => {
     const syncBranch = () => setCreditLocation(getEffectiveBranch() || '')
@@ -144,6 +148,72 @@ export default function BillingPage() {
     }
     loadBillingData()
   }, [])
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search)
+    const checkout = params.get('checkout')
+    const sessionId = params.get('session_id')
+    if (checkout === 'cancel') {
+      setCheckoutNotice({
+        tone: 'warning',
+        title: 'Checkout cancelled',
+        detail: 'The Cadance invoice is still unpaid, and no credits were added.',
+      })
+      setActive('transactions')
+      router.replace('/settings/billing')
+      return
+    }
+    if (checkout !== 'success' || !sessionId) return
+    let cancelled = false
+    setCheckoutNotice({
+      tone: 'pending',
+      title: 'Confirming payment',
+      detail: 'Checking the sandbox checkout before this studio is updated.',
+    })
+    async function confirmCheckout() {
+      const res = await api.post('/api/organisation/cadance-checkout/confirm', { sessionId })
+      if (cancelled) return
+      if (res.success && res.data?.paid) {
+        const credit = res.data?.credit
+        const quantity = Number(credit?.quantity || 0)
+        const unit = credit?.kind === 'minutes' ? 'call minutes' : 'SMS credits'
+        const invoice = res.data?.invoiceNumber ? ` Invoice ${res.data.invoiceNumber} is paid.` : ''
+        setCheckoutNotice({
+          tone: 'success',
+          title: 'Payment received',
+          detail: credit && quantity > 0
+            ? `${quantity.toLocaleString()} ${unit} were added to this studio.${invoice}`
+            : `The Cadance invoice is paid.${invoice}`,
+        })
+        setActive('transactions')
+        const [creditRes, invoiceRes] = await Promise.all([
+          api.get('/api/organisation/cadance-credits'),
+          api.get('/api/organisation/cadance-invoices?limit=100'),
+        ])
+        if (creditRes.success) setCredits(creditRes.data)
+        if (invoiceRes.success) {
+          const rows = Array.isArray(invoiceRes.data?.invoices) ? invoiceRes.data.invoices : []
+          setInvoices({
+            rows,
+            total: invoiceRes.data?.total ?? rows.length,
+            loading: false,
+            error: '',
+          })
+        }
+      } else {
+        setCheckoutNotice({
+          tone: 'error',
+          title: 'Payment not confirmed',
+          detail: res.error || res.message || 'The invoice stays unpaid until checkout succeeds.',
+        })
+      }
+      router.replace('/settings/billing')
+    }
+    confirmCheckout()
+    return () => {
+      cancelled = true
+    }
+  }, [router])
 
   const locationCount = locationsUsed == null ? 1 : Math.max(1, locationsUsed)
   const smsAllowance = usage?.allowance?.outboundSmsSegments ?? outboundSmsAllowance({ kiraEnabled }) * locationCount
@@ -233,6 +303,7 @@ export default function BillingPage() {
   return (
     <MainLayout title="Account & Billing" subtitle="Cadance Core, Kira, usage, and family payments">
       <AccountBillingShell active={active} onChange={setActive}>
+        <CheckoutNotice notice={checkoutNotice} onDismiss={() => setCheckoutNotice(null)} />
         {active === 'overview' && (
           <BillingOverview
             account={account}
@@ -392,14 +463,16 @@ export default function BillingPage() {
               trial={overview.trial}
               catalog={billingCatalog}
             />}
-            <CadanceInvoices />
+            <CadanceInvoices cardCheckout={Boolean(credits?.payment?.cardCheckout)} onPaid={reloadUsage} />
             <InvoicesTab payments={payments} loading={loadingBilling} />
           </div>
         )}
         {active === 'tips' && <TipsTab />}
         {active === 'payment-methods' && (
           <ReservedSlot title="Payment methods">
-            Live Cadance card checkout is off in V1. This panel is reserved for the studio&apos;s saved card and Cadance invoices when charging is turned on. Family card charges stay on the student payment screens.
+            {credits?.payment?.cardCheckout
+              ? 'Cadance card checkout is on in the Stripe sandbox. Pay unpaid Cadance invoices from the invoices list. Credits are added only after payment succeeds. Family card charges stay on the student payment screens.'
+              : 'Live Cadance card checkout is off in V1. This panel is reserved for the studio&apos;s saved card and Cadance invoices when charging is turned on. Family card charges stay on the student payment screens.'}
           </ReservedSlot>
         )}
         {active === 'company' && <BouncedCheckFeeSettings />}

@@ -18,6 +18,7 @@ export default function CreditPurchase({ kind, account, locationID, locations = 
   const quote = useMemo(() => creditQuote(kind, amount, account?.prices || {}), [kind, amount, account?.prices])
   const label = kind === 'minutes' ? 'call minutes' : 'SMS segments'
   const choices = account?.locations || locations
+  const cardCheckout = Boolean(account?.payment?.cardCheckout)
 
   if (!bucket?.canBuy) return null
 
@@ -91,7 +92,9 @@ export default function CreditPurchase({ kind, account, locationID, locations = 
         </button>
       </div>
       <p className="mt-3 text-xs leading-5 text-[#516f90]">
-        Minimum ${minimum}. Card checkout is off, so this adds an unpaid Cadance invoice. Other studios cannot use these credits.
+        {cardCheckout
+          ? `Minimum $${minimum}. Card checkout opens next. Credits are added to this studio only after the Cadance invoice is paid.`
+          : `Minimum $${minimum}. Card checkout is off, so this adds an unpaid Cadance invoice. Other studios cannot use these credits.`}
       </p>
       {studio ? (
         <p className="mt-2 text-sm text-[#516f90]">
@@ -111,10 +114,14 @@ export default function CreditPurchase({ kind, account, locationID, locations = 
             ? `Add ${quote.quantity.toLocaleString()} ${quote.unit} to ${studio?.name || 'this studio'} for ${formatMoney(quote.charge, { cents: true })}. They expire at the end of this usage cycle.`
             : ''
         }
-        warnings={['An unpaid Cadance invoice will be issued. Card checkout is not on yet.']}
-        confirmLabel="Buy credits"
+        warnings={cardCheckout
+          ? ['An unpaid Cadance invoice will be issued, then sandbox card checkout will open. Credits are added only after payment succeeds.']
+          : ['An unpaid Cadance invoice will be issued. Card checkout is not on yet.']}
+        confirmLabel={cardCheckout ? 'Continue to payment' : 'Buy credits'}
+        busyLabel={cardCheckout ? 'Opening checkout…' : 'Adding credits…'}
         busy={busy}
         onConfirm={async () => {
+          if (busy) return
           setBusy(true)
           setError('')
           const res = await api.post('/api/organisation/cadance-credits/purchase', {
@@ -123,16 +130,24 @@ export default function CreditPurchase({ kind, account, locationID, locations = 
             requestID: crypto.randomUUID(),
             locationID,
           })
-          setBusy(false)
-          setConfirm(false)
           if (!res.success) {
+            setBusy(false)
+            setConfirm(false)
             setError(res.error || res.message || 'Could not buy credits')
             return
           }
+          if (res.data?.checkoutUrl) {
+            window.location.assign(res.data.checkoutUrl)
+            return
+          }
+          setBusy(false)
+          setConfirm(false)
           setDone(`${quote.quantity.toLocaleString()} ${quote.unit} were added to ${studio?.name || 'this studio'} for this cycle.`)
           onPurchased?.()
         }}
-        onCancel={() => setConfirm(false)}
+        onCancel={() => {
+          if (!busy) setConfirm(false)
+        }}
       />
     </section>
   )
