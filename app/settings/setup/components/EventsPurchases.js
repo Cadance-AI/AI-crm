@@ -23,6 +23,12 @@ import SearchInput from '@/components/ui/search-input'
 import { Checkbox } from '@/components/ui/checkbox'
 import { AddToStudioButton } from './AddToStudioDialog'
 import api from '@/lib/api'
+import {
+  appendFuturePaymentRow,
+  fillBlankFutureRemainder,
+  removeFuturePaymentRow,
+  updateFuturePaymentAmount,
+} from '@/lib/flexibleFuturePayments'
 import { nameWithMembers, formatDate } from '@/lib/utils'
 import { dateInputToISO, todayDateInput } from '@/lib/studioLocalDate'
 import { toast } from '@/components/ui/toast'
@@ -841,48 +847,32 @@ export function CreateEventPurchaseDialog({ open, onClose, onCreated, initialCus
   const flexFutureTotal = flexFuturePayments.reduce((s, r) => s + (Number(r.amount) || 0), 0)
   const flexAmountLeftToSchedule = payable - flexInitialAmountN - flexFutureTotal
   const flexBalanced = Math.abs(flexAmountLeftToSchedule) < 0.01
+  const flexDatesReady = (flexInitialAmountN <= 0 || Boolean(flexInitialDate))
+    && flexFuturePayments.every((row) => !(Number(row.amount) > 0) || Boolean(row.dueDate))
 
-  // Adding/removing a row (or changing the initial payment) changes how many
-  // ways the remaining balance splits, so re-spread it evenly across all rows
-  // rather than leaving a stray $0 box or a stale amount.
-  function splitFlexEvenly(rows, remaining) {
-    const base = rows.length ? Math.floor((remaining / rows.length) * 100) / 100 : 0
-    return rows.map((r, i) => ({
-      ...r,
-      amount: (i === rows.length - 1 ? Number((remaining - base * (rows.length - 1)).toFixed(2)) : base).toFixed(2),
-    }))
-  }
+  // A typed amount stays until staff change that same row. Adding a row only
+  // fills the new row with whatever is still left to schedule. A blank or
+  // automatic remainder follows the initial payment, including the wallet.
   function updateFlexInitialAmount(value) {
     setFlexInitialAmount(value)
-    setFlexFuturePayments((prev) => splitFlexEvenly(prev, payable - (Number(value) || 0)))
+    setFlexFuturePayments((prev) => fillBlankFutureRemainder(prev, payable - Number(value || 0)))
   }
   function addFlexFuturePayment() {
-    setFlexFuturePayments((prev) => {
-      const remaining = payable - flexInitialAmountN
-      const scheduled = prev.reduce((sum, r) => sum + (Number(r.amount) || 0), 0)
-      const leftover = Math.max(0, Number((remaining - scheduled).toFixed(2)))
-      return [
-        ...prev,
-        {
-          _key: String(Date.now() + Math.random()),
-          dueDate: '',
-          amount: leftover > 0 ? leftover.toFixed(2) : '',
-        },
-      ]
-    })
+    setFlexFuturePayments((prev) => appendFuturePaymentRow(prev, payable - flexInitialAmountN, {
+      _key: String(Date.now() + Math.random()),
+      dueDate: '',
+      amount: '',
+    }))
   }
   function updateFlexFuturePayment(key, field, value) {
-    setFlexFuturePayments((prev) => {
-      if (field !== 'amount') return prev.map((r) => (r._key === key ? { ...r, [field]: value } : r))
-      const remaining = payable - flexInitialAmountN
-      const leftover = Math.max(0, remaining - (Number(value) || 0))
-      const otherRows = prev.filter((r) => r._key !== key)
-      const splitOthers = splitFlexEvenly(otherRows, leftover)
-      return prev.map((r) => (r._key === key ? { ...r, amount: value } : splitOthers.find((o) => o._key === r._key)))
-    })
+    setFlexFuturePayments((prev) => (
+      field === 'amount'
+        ? updateFuturePaymentAmount(prev, key, value)
+        : prev.map((r) => (r._key === key ? { ...r, [field]: value } : r))
+    ))
   }
   function removeFlexFuturePayment(key) {
-    setFlexFuturePayments((prev) => prev.filter((r) => r._key !== key))
+    setFlexFuturePayments((prev) => removeFuturePaymentRow(prev, key))
   }
 
   async function submit() {
@@ -893,6 +883,11 @@ export function CreateEventPurchaseDialog({ open, onClose, onCreated, initialCus
     if (payable > 0 && collectsBySavedCard && !savedCardID) { toast.error('Select a saved card'); return }
     if (payable > 0 && collectNow && achNotAvailable) { toast.error('ACH needs Stripe — connect it in Settings → Integrations.'); return }
     if (payable > 0 && collectNow && terminalDeviceMissing) { toast.error('Select a terminal device'); return }
+    if (isFlex && flexInitialAmountN > 0 && !flexInitialDate) { toast.error('Please set the initial payment date'); return }
+    if (isFlex && flexFuturePayments.some((row) => Number(row.amount) > 0 && !row.dueDate)) {
+      toast.error('Every future payment needs a due date')
+      return
+    }
     setSaving(true)
     try {
       const res = await api.post('/api/purchase', {
@@ -1344,6 +1339,9 @@ export function CreateEventPurchaseDialog({ open, onClose, onCreated, initialCus
                     {!flexBalanced && (
                       <p className="text-[11px] text-destructive">Initial payment plus future payments must add up to the payable balance.</p>
                     )}
+                    {flexBalanced && !flexDatesReady && (
+                      <p className="text-[11px] text-destructive">Every future payment needs a due date.</p>
+                    )}
                   </div>
 
                   {flexInitialAmountN > 0 && (
@@ -1374,7 +1372,7 @@ export function CreateEventPurchaseDialog({ open, onClose, onCreated, initialCus
                   saving ||
                   walletOver ||
                   (isPlan && planCountN < 2) ||
-                  (isFlex && !flexBalanced) ||
+                  (isFlex && (!flexBalanced || !flexDatesReady)) ||
                   (collectNow && savedCardMissing) ||
                   (collectNow && achNotAvailable) ||
                   (collectNow && terminalDeviceMissing)
