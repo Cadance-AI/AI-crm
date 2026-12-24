@@ -105,13 +105,13 @@ describe('Create Enrollment: Wallet is a payment method', () => {
 
   it('Terminal for the remainder is blocked until a reader is chosen', async () => {
     walletBalance = 300
-    await openPayment()
-    fireEvent.click(screen.getByRole('button', { name: 'Wallet' }))
     const { default: api } = await import('@/lib/api')
     api.get.mockImplementation(async (url) => {
       if (url.startsWith('/api/wallet/')) return { success: true, data: { balance: walletBalance } }
       return { success: true, data: [] } // no readers paired
     })
+    await openPayment()
+    fireEvent.click(screen.getByRole('button', { name: 'Wallet' }))
     fireEvent.change(screen.getByLabelText('Collect the rest by'), { target: { value: 'terminal' } })
     expect(screen.getByRole('button', { name: /Create Enrollment/ })).toBeDisabled()
   })
