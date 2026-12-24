@@ -4,10 +4,10 @@ import { Card, EmptyChart } from '@/components/dashboard/widgets/shared'
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@/components/ui/table'
 import WidgetHeader from './WidgetHeader'
 import DetailsButton from './DetailsButton'
-import { formatDate } from '@/lib/utils'
+import { formatDateTime } from '@/lib/utils'
 
 const DETAIL_COLUMNS = [
-  { key: 'date', label: 'Date', format: (v) => formatDate(v) || '—' },
+  { key: 'date', label: 'Date', format: (v) => formatDateTime(v) || '—' },
   { key: 'teacher', label: 'Teacher' },
   { key: 'studio', label: 'Studio' },
   { key: 'title', label: 'Lesson' },

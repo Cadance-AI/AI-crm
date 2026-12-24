@@ -121,11 +121,11 @@ export default function MembershipEditPage() {
         }
       } else {
         toast.error('Failed to load membership', { description: result.error })
-        router.push('/calendar/memberships')
+        router.push('/settings/setup?tab=memberships')
       }
     } catch {
       toast.error('Error', { description: 'Unable to load membership' })
-      router.push('/calendar/memberships')
+      router.push('/settings/setup?tab=memberships')
     } finally {
       setLoading(false)
     }
@@ -209,7 +209,7 @@ export default function MembershipEditPage() {
         : await api.put(`/api/membership/${id}`, payload)
       if (result.success) {
         toast.success(isNew ? 'Membership created' : 'Membership saved')
-        router.push('/calendar/memberships')
+        router.push('/settings/setup?tab=memberships')
       } else {
         toast.error('Failed to save', { description: result.error })
       }
@@ -237,7 +237,7 @@ export default function MembershipEditPage() {
           <div className="flex items-center gap-3">
             <button
               type="button"
-              onClick={() => router.push('/calendar/memberships')}
+              onClick={() => router.push('/settings/setup?tab=memberships')}
               className="h-9 w-9 rounded-lg border border-border bg-background flex items-center justify-center hover:bg-muted/50 text-muted-foreground"
             >
               <ArrowLeft className="h-4 w-4" />

@@ -4,11 +4,11 @@ import DetailsButton from '@/components/owner-dashboard/widgets/DetailsButton'
 import CardFrame from '../CardFrame'
 import { Dash, Emph, Empty, SectionHead, num } from '../chrome'
 import { CapacityMeter, Cell, DataTable, Row } from '../viz'
-import { formatDate } from '@/lib/utils'
+import { formatLessonDate } from '@/lib/utils'
 import { useCollapsedRows, utilTone } from './ForecastSection'
 
 const UTILIZATION_COLUMNS = [
-  { key: 'date', label: 'Date', format: (v) => formatDate(v) || '—' },
+  { key: 'date', label: 'Date', format: (v) => formatLessonDate(v) || '—' },
   { key: 'teacher', label: 'Instructor' },
   { key: 'studio', label: 'Studio' },
   { key: 'title', label: 'Lesson' },

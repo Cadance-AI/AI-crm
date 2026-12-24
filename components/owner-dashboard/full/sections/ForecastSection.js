@@ -5,10 +5,10 @@ import CardFrame from '../CardFrame'
 import { useState } from 'react'
 import { Dash, Empty, SectionHead, moneyShort, num } from '../chrome'
 import { Cell, DataTable, RankedBars, RevenueLessonsCombo, Row } from '../viz'
-import { formatDate } from '@/lib/utils'
+import { formatLessonDate } from '@/lib/utils'
 
 const FORECAST_COLUMNS = [
-  { key: 'date', label: 'Date', format: (v) => formatDate(v) || '—' },
+  { key: 'date', label: 'Date', format: (v) => formatLessonDate(v) || '—' },
   { key: 'studio', label: 'Studio' },
   { key: 'teacher', label: 'Instructor' },
   { key: 'title', label: 'Lesson' },
