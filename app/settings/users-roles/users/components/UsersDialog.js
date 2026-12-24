@@ -13,6 +13,8 @@ import { Switch } from '@/components/ui/switch'
 import api from '@/lib/api'
 import { useToast } from '@/components/ui/toast'
 import { cn } from '@/lib/utils'
+import { getEffectiveBranch } from '@/lib/auth'
+import { calendarOverride, calendarVisibility } from '@/lib/calendar-visibility'
 import AvailabilityEditor, { normalizeAvailability, availabilityPayload } from '@/components/teachers/AvailabilityEditor'
 
 export default function UsersDialog({ open, onClose, users = [], onRefresh, initialUserId = null, rolesList = [] }) {
@@ -25,11 +27,19 @@ export default function UsersDialog({ open, onClose, users = [], onRefresh, init
   // Whether the selected role shows its users on the calendar — the default
   // this user's toggle starts at, unless explicitly overridden below.
   const roleShowsOnCalendar = !!rolesList.find((r) => r.role === editingUser?.role)?.showOnCalendar
-  const showOnCalendarOverridden =
-    editingUser?.showOnCalendar === true || editingUser?.showOnCalendar === false
-  const effectiveShowOnCalendar = showOnCalendarOverridden
-    ? editingUser.showOnCalendar
-    : roleShowsOnCalendar
+  // An existing user's visibility belongs to the studio picked in the header; a new user
+  // starts with one setting for all their studios. `_calendar` holds an unsaved change
+  // (null = back to the role default), undefined while the toggle is untouched.
+  const calendarLocationId = editingUser?._id ? getEffectiveBranch() : null
+  const calendarChanged = editingUser?._calendar !== undefined
+  const savedVisibility = calendarVisibility(editingUser, calendarLocationId, roleShowsOnCalendar)
+  const showOnCalendarOverridden = calendarChanged
+    ? editingUser._calendar !== null
+    : savedVisibility.mixed || calendarOverride(editingUser, calendarLocationId) !== null
+  const effectiveShowOnCalendar = calendarChanged
+    ? editingUser._calendar ?? roleShowsOnCalendar
+    : savedVisibility.visible
+  const calendarScope = calendarLocationId ? ' at this studio' : ''
 
   useEffect(() => {
     if (!open) {
@@ -85,18 +95,37 @@ export default function UsersDialog({ open, onClose, users = [], onRefresh, init
     try {
       if (editingUser._id) {
         // update
+        const locationIds = (editingUser.locationID || []).map((l) => String(l?._id ?? l))
+        const emailChanged =
+          (editingUser.email || '').trim().toLowerCase() !==
+          (users.find((u) => u._id === editingUser._id)?.email || '').toLowerCase()
+        // Sent only when changed, and never for a studio this same save removes them from.
+        const sendCalendar =
+          calendarChanged && (!calendarLocationId || locationIds.includes(String(calendarLocationId)))
         const result = await api.put(`/api/user/${editingUser._id}`, {
           name: editingUser.name,
+          email: editingUser.email,
           role: editingUser.role,
           locationID: editingUser.locationID || [],
           phoneNumber: editingUser.phoneNumber || null,
           status: editingUser.status || 'active',
-          showOnCalendar: editingUser.showOnCalendar ?? null,
+          ...(sendCalendar
+            ? {
+                showOnCalendar: editingUser._calendar,
+                ...(calendarLocationId ? { calendarLocationID: calendarLocationId } : {}),
+              }
+            : {}),
           ...(effectiveShowOnCalendar ? { weeklyCapacity } : {}),
           ...(effectiveShowOnCalendar && editingUser._availability ? { availability: availabilityPayload(editingUser._availability) } : {}),
         })
         if (result.success) {
-          toast.success({ title: 'Saved', message: 'User updated' })
+          toast.success({
+            title: 'Saved',
+            message:
+              emailChanged && editingUser.status === 'invited'
+                ? 'Email updated. Resend the invite so it goes to the new address.'
+                : 'User updated',
+          })
           closeEdit()
           onRefresh && onRefresh()
           onClose?.()
@@ -111,7 +140,7 @@ export default function UsersDialog({ open, onClose, users = [], onRefresh, init
           role: editingUser.role,
           locationID: editingUser.locationID || [],
           permissions: editingUser.permissions,
-          showOnCalendar: editingUser.showOnCalendar ?? null,
+          showOnCalendar: editingUser._calendar ?? null,
           ...(effectiveShowOnCalendar ? { weeklyCapacity } : {}),
           ...(effectiveShowOnCalendar && editingUser._availability ? { availability: availabilityPayload(editingUser._availability) } : {}),
         })
@@ -127,6 +156,7 @@ export default function UsersDialog({ open, onClose, users = [], onRefresh, init
         // create with password set now
         const result = await api.post('/api/user', {
           ...editingUser,
+          showOnCalendar: editingUser._calendar ?? null,
           ...(effectiveShowOnCalendar ? { weeklyCapacity } : {}),
           ...(effectiveShowOnCalendar && editingUser._availability ? { availability: availabilityPayload(editingUser._availability) } : {}),
         })
@@ -234,14 +264,14 @@ export default function UsersDialog({ open, onClose, users = [], onRefresh, init
                       <p className="text-sm font-medium text-foreground">Show on calendar</p>
                       <p className="text-xs text-muted-foreground">
                         {showOnCalendarOverridden
-                          ? `Overridden for this user (the "${editingUser.role}" role default is ${roleShowsOnCalendar ? 'on' : 'off'}).`
-                          : `Following the "${editingUser.role}" role's default. Toggle to override just for this user.`}
+                          ? `Overridden for this user${calendarScope} (the "${editingUser.role}" role default is ${roleShowsOnCalendar ? 'on' : 'off'}).`
+                          : `Following the "${editingUser.role}" role's default. Toggle to override just for this user${calendarScope}.`}
                       </p>
                       {showOnCalendarOverridden && (
                         <button
                           type="button"
                           className="mt-1 text-xs font-medium text-brand hover:underline"
-                          onClick={() => setEditingUser((p) => ({ ...p, showOnCalendar: null }))}
+                          onClick={() => setEditingUser((p) => ({ ...p, _calendar: null }))}
                         >
                           Reset to role default
                         </button>
@@ -251,7 +281,7 @@ export default function UsersDialog({ open, onClose, users = [], onRefresh, init
                   <Switch
                     checked={effectiveShowOnCalendar}
                     onCheckedChange={(checked) =>
-                      setEditingUser((p) => ({ ...p, showOnCalendar: checked }))
+                      setEditingUser((p) => ({ ...p, _calendar: checked }))
                     }
                     aria-label="Show on calendar"
                   />
