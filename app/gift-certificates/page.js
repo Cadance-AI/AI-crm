@@ -2,19 +2,20 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { Mail, Plus, Printer, Search } from "lucide-react";
+import { Mail, Pencil, Plus, Printer, Search } from "lucide-react";
 import MainLayout from "@/components/layout/MainLayout";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent } from "@/components/ui/sheet";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useToast } from "@/components/ui/toast";
 import ApplyGiftDialog from "@/components/gift-certificates/ApplyGiftDialog";
+import EditGiftDetails from "@/components/gift-certificates/EditGiftDetails";
 import GiftCertificateCard from "@/components/gift-certificates/GiftCertificateCard";
 import SellGiftCertificateSheet from "@/components/gift-certificates/SellGiftCertificateSheet";
 import api from "@/lib/api";
 import { hasPermission } from "@/lib/permissions";
 import PendingPayment from "@/components/gift-certificates/PendingPayment";
-import { GIFT_STATUS, giftItems, isPaidGift, methodLabel, money, refundOptions } from "@/lib/gift-certificates";
+import { GIFT_STATUS, giftItems, isEditableGift, isPaidGift, methodLabel, money, refundOptions } from "@/lib/gift-certificates";
 
 const PAGE_SIZE = 20;
 const TABS = [["", "All"], ["unclaimed", "Unclaimed"], ["applied", "Applied"], ["voided", "Voided"], ["pending_payment", "Awaiting payment"]];
@@ -29,6 +30,7 @@ function StatusPill({ status }) {
 function CertificateDetail({ certificate, canWrite, canVoid, onClose, onApply, onChanged }) {
   const toast = useToast();
   const [voiding, setVoiding] = useState(false);
+  const [editing, setEditing] = useState(false);
   const [reason, setReason] = useState("");
   const [refundMethod, setRefundMethod] = useState("");
   const [busy, setBusy] = useState(false);
@@ -36,6 +38,7 @@ function CertificateDetail({ certificate, canWrite, canVoid, onClose, onApply, o
 
   useEffect(() => {
     setVoiding(false);
+    setEditing(false);
     setReason("");
     setError("");
     // Back the way it was paid by default: the card, or the same cash/cheque/other.
@@ -55,6 +58,13 @@ function CertificateDetail({ certificate, canWrite, canVoid, onClose, onApply, o
     toast.success(success);
     setVoiding(false);
     onChanged(res.data.certificate);
+  };
+
+  const saved = (updated, { emailed, emailError }) => {
+    setEditing(false);
+    if (emailError) setError(`Your changes are saved, but the email wasn't sent: ${emailError}`);
+    else toast.success(emailed ? "Changes saved and certificate emailed" : "Changes saved");
+    onChanged(updated);
   };
 
   return (
@@ -99,7 +109,9 @@ function CertificateDetail({ certificate, canWrite, canVoid, onClose, onApply, o
           {certificate.status === "not_paid" && (
             <p className="text-[12px] text-muted-foreground">It was never paid, so this is not a gift certificate.</p>
           )}
-          {(isPaidGift(certificate) || certificate.status === "voided") && <GiftCertificateCard certificate={certificate} />}
+          {editing && isEditableGift(certificate)
+            ? <EditGiftDetails certificate={certificate} onSaved={saved} onCancel={() => setEditing(false)} />
+            : (isPaidGift(certificate) || certificate.status === "voided") && <GiftCertificateCard certificate={certificate} />}
 
           {voiding && (
             <div className="space-y-2 rounded-xl border border-destructive/30 bg-destructive/5 p-3">
@@ -126,7 +138,13 @@ function CertificateDetail({ certificate, canWrite, canVoid, onClose, onApply, o
           {error && <p role="alert" className="text-[12px] text-destructive">{error}</p>}
         </div>
 
-        <div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-border bg-muted/20 px-5 py-3">
+        {/* Hidden while editing, so the old wording can't be printed or sent by mistake. */}
+        {!(editing && isEditableGift(certificate)) && <div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-border bg-muted/20 px-5 py-3">
+          {canWrite && isEditableGift(certificate) && !voiding && (
+            <Button type="button" variant="outline" size="sm" onClick={() => { setError(""); setEditing(true); }}>
+              <Pencil className="h-3.5 w-3.5" /> Edit
+            </Button>
+          )}
           {isPaidGift(certificate) && (
             <Button type="button" variant="outline" size="sm" onClick={() => window.open(`/gift-certificates/${certificate._id}/print`, "_blank", "noopener")}>
               <Printer className="h-3.5 w-3.5" /> Print
@@ -143,7 +161,7 @@ function CertificateDetail({ certificate, canWrite, canVoid, onClose, onApply, o
           {canWrite && certificate.status === "unclaimed" && (
             <Button type="button" size="sm" className="ml-auto bg-brand text-brand-foreground hover:bg-brand-dark" onClick={() => onApply(certificate)}>Apply to account</Button>
           )}
-        </div>
+        </div>}
       </SheetContent>
     </Sheet>
   );
