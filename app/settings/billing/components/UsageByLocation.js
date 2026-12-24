@@ -32,16 +32,22 @@ function AlertList({ alerts = [] }) {
 }
 
 export default function UsageByLocation({ usage, mode = 'sms', loading = false, error = '', showAlerts = true }) {
+  const scoped = usage?.scope?.type === 'location'
+  const onlyLocation = (usage?.locations || []).length === 1 && !usage?.unassigned
   const [selected, setSelected] = useState('all')
 
   const options = useMemo(() => {
-    const list = [{ id: 'all', name: 'All locations' }]
+    const list = scoped || onlyLocation ? [] : [{ id: 'all', name: 'All locations' }]
     for (const location of usage?.locations || []) {
       list.push({ id: String(location.locationID), name: location.name })
     }
     if (usage?.unassigned) list.push({ id: 'unassigned', name: 'Unassigned' })
     return list
-  }, [usage])
+  }, [usage, scoped, onlyLocation])
+
+  const activeKey = scoped || onlyLocation
+    ? String(usage?.locations?.[0]?.locationID || selected)
+    : selected
 
   if (loading) return <UsageSkeleton />
   if (error) return <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>
@@ -51,15 +57,15 @@ export default function UsageByLocation({ usage, mode = 'sms', loading = false, 
     ...(usage.locations || []).map((location) => ({ ...location, key: String(location.locationID) })),
     ...(usage.unassigned ? [{ ...usage.unassigned, key: 'unassigned', status: '' }] : []),
   ]
-  const visibleRows = selected === 'all' ? rows : rows.filter((row) => row.key === selected)
+  const visibleRows = activeKey === 'all' ? rows : rows.filter((row) => row.key === activeKey)
   const selectedUsage =
-    selected === 'all'
+    activeKey === 'all'
       ? usage.organisation
-      : rows.find((row) => row.key === selected) || usage.organisation
+      : rows.find((row) => row.key === activeKey) || usage.organisation
 
   const sms = mode === 'sms'
   const allowance = usage.allowance?.outboundSmsSegments || 0
-  const detail = activityFor(usage, selected)
+  const detail = activityFor(usage, activeKey)
   const timeZone = usage.activity?.timezone
   const count = (activity, field) => (activity ? number(activity[field]) : '—')
   const lastActivity = (activity) => formatBillingDate(activity?.lastActivityAt, timeZone)
@@ -69,30 +75,34 @@ export default function UsageByLocation({ usage, mode = 'sms', loading = false, 
     <section className="space-y-4 rounded-lg border border-[#e5e8eb] bg-white p-5 shadow-sm">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="text-lg font-semibold text-[#33475b]">{sms ? 'SMS usage by location' : 'Call minutes by location'}</h2>
+          <h2 className="text-lg font-semibold text-[#33475b]">{sms ? (scoped || onlyLocation ? 'SMS usage' : 'SMS usage by location') : (scoped || onlyLocation ? 'Call minutes' : 'Call minutes by location')}</h2>
           <p className="mt-1 text-sm text-[#516f90]">
             {sms
               ? usage.cycle?.trial
                 ? `Trial limit: ${number(allowance)} outbound SMS segments for the organisation.`
-                : `${number(allowance)} outbound SMS segments included this cycle. Extra outbound segments cost $${Number(usage.prices?.smsOverageRate || 0.03).toFixed(2)} each.`
-              : 'Connected inbound and outbound minutes for staff and AI calls. Voice is charged at $0.'}
+                : `Each studio has its own outbound SMS limit. One studio cannot use another studio’s segments. Extra credits cost $${Number(usage.prices?.smsOverageRate || 0.03).toFixed(2)} each.`
+              : usage.cycle?.trial
+                ? 'Trial AI calls stop at 15 minutes. Other connected minutes are tracked.'
+                : 'Each studio has its own connected-minute limit. New outbound and AI calls stop for that studio at its limit. Voice stays $0 on the invoice.'}
           </p>
         </div>
-        <label className="text-sm text-[#516f90]">
-          <span className="mr-2">Location</span>
-          <select
-            aria-label="Location"
-            value={selected}
-            onChange={(event) => setSelected(event.target.value)}
-            className="rounded-md border border-[#cbd6e2] bg-white px-3 py-1.5 text-sm text-[#33475b]"
-          >
-            {options.map((option) => (
-              <option key={option.id} value={option.id}>
-                {option.name}
-              </option>
-            ))}
-          </select>
-        </label>
+        {!scoped && ((usage.locations || []).length > 1 || usage.unassigned) ? (
+          <label className="text-sm text-[#516f90]">
+            <span className="mr-2">Location</span>
+            <select
+              aria-label="Location"
+              value={selected}
+              onChange={(event) => setSelected(event.target.value)}
+              className="rounded-md border border-[#cbd6e2] bg-white px-3 py-1.5 text-sm text-[#33475b]"
+            >
+              {options.map((option) => (
+                <option key={option.id} value={option.id}>
+                  {option.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : null}
       </div>
 
       {showAlerts ? <AlertList alerts={usage.alerts} /> : null}
@@ -124,7 +134,7 @@ export default function UsageByLocation({ usage, mode = 'sms', loading = false, 
       </div>
 
       {usage.activity ? (
-        <DailyUsageChart rows={dailyUsage(usage, { locationKey: selected })} mode={sms ? 'sms' : 'calls'} />
+        <DailyUsageChart rows={dailyUsage(usage, { locationKey: activeKey })} mode={sms ? 'sms' : 'calls'} />
       ) : null}
 
       <div className="overflow-x-auto rounded-md border border-[#e5e8eb]">
@@ -195,7 +205,7 @@ export default function UsageByLocation({ usage, mode = 'sms', loading = false, 
               ))
             )}
           </tbody>
-          {selected === 'all' ? (
+          {activeKey === 'all' ? (
             <tfoot>
               <tr className="bg-[#f5f8fa] font-semibold text-[#33475b]">
                 <td className="px-3 py-2.5">Organisation total</td>
@@ -236,7 +246,9 @@ export default function UsageByLocation({ usage, mode = 'sms', loading = false, 
       ) : null}
       {sms ? (
         <p className="text-xs text-[#516f90]">
-          Inbound messages and MMS are tracked separately. Only outbound SMS segments use the allowance. Usage that cannot be matched to a location is shown as Unassigned and is included in the organisation total.
+          {scoped || onlyLocation
+            ? 'Inbound messages and MMS are tracked separately. Only outbound SMS segments use the allowance.'
+            : 'Inbound messages and MMS are tracked separately. Only outbound SMS segments use the allowance. Usage that cannot be matched to a location is shown as Unassigned and is included in the organisation total.'}
         </p>
       ) : null}
     </section>

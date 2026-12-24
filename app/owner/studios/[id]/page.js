@@ -24,6 +24,7 @@ import InfoTip, { PageHeading, StatusPill } from '../../components/InfoTip'
 import InvoicePreviewCard from '../../components/InvoicePreviewCard'
 import { StudioDetailSkeleton, ownerCardClass } from '../../components/Skeletons'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
+import CreditRefund from './CreditRefund'
 
 const STATUSES = ['trial', 'active', 'paused', 'canceled']
 
@@ -83,7 +84,16 @@ function formFromStudio(studio) {
     trialEndsAt: subscription.trialEndsAt ? String(subscription.trialEndsAt).slice(0, 10) : '',
     outboundSmsUsed: subscription.outboundSmsUsed == null ? '' : String(subscription.outboundSmsUsed),
     callMinutesUsed: subscription.callMinutesUsed == null ? '' : String(subscription.callMinutesUsed),
+    discountType: subscription.discountType || 'none',
+    discountValue: subscription.discountType && subscription.discountType !== 'none' ? String(subscription.discountValue ?? '') : '',
+    discountReason: subscription.discountReason || '',
   }
+}
+
+function discountSummary(form) {
+  if (!form || form.discountType === 'none' || !form.discountType) return 'No discount'
+  if (form.discountType === 'percentage') return `${form.discountValue}% off Core and Kira`
+  return `$${Number(form.discountValue || 0).toFixed(2)} off each billed location each month`
 }
 
 /** Only edited fields are sent, so saving a note cannot undo a scheduled cancellation. */
@@ -97,8 +107,11 @@ function changedFields(form, studio) {
     trialEndsAt: form.trialEndsAt || null,
     outboundSmsUsed: toNumber(form.outboundSmsUsed),
     callMinutesUsed: toNumber(form.callMinutesUsed),
+    discountType: form.discountType || 'none',
+    discountValue: form.discountType === 'none' ? 0 : Number(form.discountValue),
+    discountReason: form.discountReason || '',
   }
-  return Object.fromEntries(Object.entries(values).filter(([key]) => form[key] !== saved[key]))
+  return Object.fromEntries(Object.entries(values).filter(([key]) => String(form[key] ?? '') !== String(saved[key] ?? '') || (key === 'discountValue' && Number(values.discountValue) !== Number(saved.discountValue || 0))))
 }
 
 export default function OwnerStudioDetailPage() {
@@ -146,6 +159,17 @@ export default function OwnerStudioDetailPage() {
     if (Object.keys(changedFields(form, studio)).length === 0) {
       setSavedMsg('There are no changes to save.')
       return
+    }
+    if (form.discountType !== 'none') {
+      const value = Number(form.discountValue)
+      if (!Number.isFinite(value) || value <= 0) {
+        setError('Enter a discount greater than 0.')
+        return
+      }
+      if (form.discountType === 'percentage' && value > 100) {
+        setError('A percentage discount cannot be more than 100.')
+        return
+      }
     }
     setConfirmPlanSave(true)
   }
@@ -471,9 +495,11 @@ export default function OwnerStudioDetailPage() {
             <span>
               <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
                 Enable Kira
-                <InfoTip text="Optional AI texting and calling. Adds $299 per location and 1,000 outbound SMS on top of Core’s 3,000." />
+                <InfoTip text={`Optional AI texting and calling. Adds $${Number(studio.catalog?.kira?.pricePerLocation ?? 299)} per location and ${Number(studio.catalog?.kira?.outboundSmsIncluded ?? 1000).toLocaleString()} outbound SMS on top of Core’s ${Number(studio.catalog?.core?.outboundSmsIncluded ?? 3000).toLocaleString()}.`} />
               </span>
-              <span className="mt-0.5 block text-muted-foreground">$299 / location · +1,000 SMS</span>
+              <span className="mt-0.5 block text-muted-foreground">
+                ${Number(studio.catalog?.kira?.pricePerLocation ?? 299)} / location · +{Number(studio.catalog?.kira?.outboundSmsIncluded ?? 1000).toLocaleString()} SMS
+              </span>
             </span>
           </label>
 
@@ -504,6 +530,50 @@ export default function OwnerStudioDetailPage() {
               placeholder="Unknown"
             />
           </Field>
+
+          <Field
+            label="Discount"
+            info="Applies only to this organisation’s Core and Kira charges. SMS overage and credit purchases stay at the catalog price. Invoices already issued do not change."
+          >
+            <select
+              value={form.discountType}
+              onChange={(e) => setForm((f) => ({ ...f, discountType: e.target.value, discountValue: e.target.value === 'none' ? '' : f.discountValue }))}
+              className={fieldClass}
+            >
+              <option value="none">No discount</option>
+              <option value="percentage">Percentage off</option>
+              <option value="fixed">Fixed amount off each location</option>
+            </select>
+          </Field>
+
+          <Field
+            label={form.discountType === 'percentage' ? 'Percent off' : 'Amount off each location'}
+            info={form.discountType === 'fixed' ? 'Taken off Core first, then Kira, for each billed location each month.' : 'Applied to this organisation’s Core and Kira charges.'}
+          >
+            <input
+              type="number"
+              min="0"
+              step="0.01"
+              disabled={form.discountType === 'none'}
+              value={form.discountValue}
+              onChange={(e) => setForm((f) => ({ ...f, discountValue: e.target.value }))}
+              className={fieldClass}
+              placeholder={form.discountType === 'none' ? 'No discount' : '0'}
+            />
+          </Field>
+
+          <div className="md:col-span-2">
+            <Field label="Discount note" info="Shown with this organisation’s discount. Leave blank if you do not need a note.">
+              <input
+                type="text"
+                maxLength={500}
+                value={form.discountReason}
+                onChange={(e) => setForm((f) => ({ ...f, discountReason: e.target.value }))}
+                className={fieldClass}
+                placeholder="Optional"
+              />
+            </Field>
+          </div>
 
           <div className="md:col-span-2">
             <Field label="Internal notes" info="Only Cadance owners see this. It does not appear on the studio’s billing page.">
@@ -536,6 +606,8 @@ export default function OwnerStudioDetailPage() {
       </form>
 
       <InvoicePreviewCard studio={studio} />
+
+      <CreditRefund studioId={id} studioName={studio.name} locations={branches} />
 
       <ConfirmDialog
         open={Boolean(pendingLocationChange)}
@@ -579,6 +651,7 @@ export default function OwnerStudioDetailPage() {
         warnings={[
           `Status: ${form.status}`,
           `Kira: ${form.kiraEnabled ? 'enabled' : 'off'}`,
+          `Discount: ${discountSummary(form)}`,
           ...(form.status === 'canceled'
             ? ['Canceling a paid subscription keeps access until the end of the paid period.']
             : []),

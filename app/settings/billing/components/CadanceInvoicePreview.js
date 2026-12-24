@@ -11,11 +11,16 @@ export default function CadanceInvoicePreview({
   callMinutesUsed = null,
   preview: previewOverride = null,
   trial = false,
+  catalog = null,
 }) {
+  const corePrice = catalog?.core?.pricePerLocation ?? CORE.pricePerLocation
+  const kiraPrice = catalog?.kira?.pricePerLocation ?? KIRA.pricePerLocation
+  const smsRate = Number(catalog?.smsOverageRate ?? SMS_OVERAGE_RATE)
   const preview = previewOverride || buildCadanceInvoicePreview({
     locationCount,
     kiraEnabled,
     outboundSmsUsed,
+    catalog,
   })
   const showKira = previewOverride ? previewOverride.kiraLocations > 0 : kiraEnabled
 
@@ -59,8 +64,8 @@ export default function CadanceInvoicePreview({
       </ul>
 
       <p className="mt-4 text-xs leading-5 text-[#516f90]">
-        Rates: Core {formatMoney(CORE.pricePerLocation)}/location, Kira{' '}
-        {formatMoney(KIRA.pricePerLocation)}/location, SMS overage ${SMS_OVERAGE_RATE.toFixed(2)}/segment.
+        Rates: Core {formatMoney(corePrice)}/location, Kira{' '}
+        {formatMoney(kiraPrice)}/location, SMS overage ${smsRate.toFixed(2)}/segment.
         {callMinutesUsed != null
           ? ` Connected call minutes this cycle: ${Number(callMinutesUsed).toLocaleString()}.`
           : ' Call-minute counters land here when metering is connected.'}{' '}

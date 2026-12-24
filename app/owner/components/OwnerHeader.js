@@ -9,7 +9,8 @@ import { getInitials } from '@/lib/utils'
 const TITLES = [
   { match: (p) => p === '/owner', title: 'Overview', subtitle: 'Every studio at a glance' },
   { match: (p) => p.startsWith('/owner/studios'), title: 'Organisations', subtitle: 'Plans, Kira and usage per organisation' },
-  { match: (p) => p.startsWith('/owner/catalog'), title: 'Catalog', subtitle: 'Cadance Billing V1 prices' },
+  { match: (p) => p.startsWith('/owner/catalog'), title: 'Catalog', subtitle: 'Edit Core, Kira, included usage, and credit prices' },
+  { match: (p) => p.startsWith('/owner/audit'), title: 'Audit', subtitle: 'Who changed catalog prices, plans, discounts, credits, and invoices' },
   { match: (p) => p.startsWith('/owner/profile'), title: 'Profile', subtitle: 'Your owner account' },
 ]
 

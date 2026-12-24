@@ -148,7 +148,7 @@ export default function OwnerOverviewPage() {
           total={total}
           chip="gold"
           icon={Sparkles}
-          info="Studios with the Kira add-on. That adds $299 per location and 1,000 extra outbound SMS each cycle."
+          info={`Studios with the Kira add-on. That adds ${formatMoney(kira?.pricePerLocation ?? 299)} per location and ${(kira?.outboundSmsIncluded ?? 1000).toLocaleString()} extra outbound SMS each cycle.`}
         />
       </div>
 
@@ -203,7 +203,7 @@ export default function OwnerOverviewPage() {
         <div className="flex items-center justify-between gap-2">
           <SectionLabel>V1 catalog</SectionLabel>
           <Link href="/owner/catalog" className="text-xs font-medium text-muted-foreground hover:text-foreground">
-            View catalog →
+            Edit catalog →
           </Link>
         </div>
         <p className="mt-1 text-sm text-muted-foreground">

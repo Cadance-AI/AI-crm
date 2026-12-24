@@ -101,6 +101,44 @@ export function StudioDetailSkeleton() {
   )
 }
 
+export function AuditTableSkeleton({ rows = 8 }) {
+  return (
+    <div className="overflow-hidden rounded-[20px] border-2 border-border bg-card shadow-sm">
+      <div className="flex gap-4 border-b border-border bg-muted/50 px-4 py-3">
+        <Bone className="h-3 w-24" />
+        <Bone className="h-3 w-16" />
+        <Bone className="h-3 w-28" />
+        <Bone className="h-3 w-32" />
+        <Bone className="ml-auto h-3 w-16" />
+      </div>
+      {Array.from({ length: rows }).map((_, i) => (
+        <div key={i} className="flex items-center gap-4 border-b border-border/70 px-4 py-4 last:border-0">
+          <Bone className="h-4 w-28" />
+          <Bone className="h-4 w-14" />
+          <div className="w-36 space-y-2">
+            <Bone className="h-4 w-28" />
+            <Bone className="h-3 w-20" />
+          </div>
+          <div className="min-w-0 flex-1 space-y-2">
+            <Bone className="h-4 w-3/4" />
+            <Bone className="h-3 w-1/2" />
+          </div>
+          <Bone className="h-4 w-24" />
+        </div>
+      ))}
+      <div className="flex items-center justify-between gap-3 border-t border-border px-4 py-3">
+        <Bone className="h-4 w-32" />
+        <div className="flex gap-2">
+          <Bone className="h-8 w-16 rounded-lg" />
+          <Bone className="h-8 w-8 rounded-lg" />
+          <Bone className="h-8 w-8 rounded-lg" />
+          <Bone className="h-8 w-16 rounded-lg" />
+        </div>
+      </div>
+    </div>
+  )
+}
+
 export function CatalogSkeleton() {
   return (
     <div className="space-y-6">

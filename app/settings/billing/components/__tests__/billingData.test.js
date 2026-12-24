@@ -5,6 +5,7 @@ import {
   SMS_OVERAGE_RATE,
   buildCadanceInvoicePreview,
   outboundSmsAllowance,
+  creditQuote,
 } from '../billingData'
 
 describe('Cadance Billing V1 catalog', () => {
@@ -14,11 +15,18 @@ describe('Cadance Billing V1 catalog', () => {
     expect(CORE.outboundSmsIncluded).toBe(3000)
     expect(KIRA.outboundSmsIncluded).toBe(1000)
     expect(SMS_OVERAGE_RATE).toBe(0.03)
+    expect(CORE.callMinutesIncluded).toBe(1000)
+    expect(KIRA.callMinutesIncluded).toBe(500)
   })
 
   it('SMS allowance is 3000 on Core and 4000 with Kira', () => {
     expect(outboundSmsAllowance({ kiraEnabled: false })).toBe(3000)
     expect(outboundSmsAllowance({ kiraEnabled: true })).toBe(4000)
+  })
+
+  it('$10 buys 333 SMS segments and 200 call minutes', () => {
+    expect(creditQuote('sms', 10)).toMatchObject({ quantity: 333, charge: 9.99 })
+    expect(creditQuote('minutes', 10)).toMatchObject({ quantity: 200, charge: 10 })
   })
 })
 

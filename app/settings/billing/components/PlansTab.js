@@ -3,6 +3,32 @@ import { CORE, KIRA, formatMoney } from './billingData'
 import LocationSubscriptionCards from './LocationSubscriptionCards'
 import { Bone, LocationCardsSkeleton } from './BillingSkeletons'
 
+function planFromCatalog(base, catalogPlan) {
+  if (!catalogPlan) return base
+  const sms = Number(catalogPlan.outboundSmsIncluded ?? base.outboundSmsIncluded)
+  const minutes = Number(catalogPlan.callMinutesIncluded ?? base.callMinutesIncluded)
+  const isKira = base.id === 'kira'
+  return {
+    ...base,
+    ...catalogPlan,
+    description: isKira
+      ? `Optional AI texting and calling. Adds ${sms.toLocaleString()} outbound SMS segments per cycle.`
+      : `The CRM. Includes ${sms.toLocaleString()} outbound SMS segments per billing cycle.`,
+    includes: isKira
+      ? [
+          'AI texting and calling (Kira)',
+          `+${sms.toLocaleString()} outbound SMS segments per location / cycle`,
+          `+${minutes.toLocaleString()} call minutes per location / cycle`,
+        ]
+      : [
+          'Full CRM for the studio',
+          `${sms.toLocaleString()} outbound SMS segments per location / cycle`,
+          `${minutes.toLocaleString()} call minutes per location / cycle`,
+          'Inbound + outbound SMS tracked',
+        ],
+  }
+}
+
 export default function PlansTab({
   kiraEnabled = false,
   locationCount = 1,
@@ -12,10 +38,14 @@ export default function PlansTab({
   timeZone,
   loading = false,
   error = '',
+  catalog = null,
+  subscription = null,
 }) {
   const locations = Math.max(1, Number(locationCount) || 1)
   const coreCount = coreLocations == null ? locations : coreLocations
   const kiraCount = kiraLocations == null ? locations : kiraLocations
+  const core = planFromCatalog(CORE, catalog?.core)
+  const kira = planFromCatalog(KIRA, catalog?.kira)
 
   return (
     <div className="space-y-4">
@@ -26,24 +56,29 @@ export default function PlansTab({
           Lesson and family payments stay on the student screens — not here.
         </p>
         {loading ? <Bone className="mt-3 h-5 w-96 max-w-full" /> : <p className="mt-3 text-sm text-[#33475b]">
-          Priced for <span className="font-semibold">{locations}</span> location{locations === 1 ? '' : 's'} in this studio.
+          Priced for <span className="font-semibold">{locations}</span> location{locations === 1 ? '' : 's'} in this billing view.
           Live card checkout is off — Talk to Sales for plan changes.
+          {subscription?.discountType === 'percentage' && Number(subscription.discountValue) > 0
+            ? ` This organisation has a ${Number(subscription.discountValue)}% discount on Core and Kira.`
+            : subscription?.discountType === 'fixed' && Number(subscription.discountValue) > 0
+              ? ` This organisation has $${Number(subscription.discountValue).toFixed(2)} off each billed location.`
+              : ''}
         </p>}
       </section>
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         <PlanCard
-          item={CORE}
+          item={core}
           badge="Base subscription"
-          monthlyTotal={CORE.pricePerLocation * coreCount}
+          monthlyTotal={core.pricePerLocation * coreCount}
           locations={coreCount}
           highlighted
           loading={loading}
         />
         <PlanCard
-          item={KIRA}
+          item={kira}
           badge={kiraEnabled || kiraCount > 0 && kiraLocations != null ? 'Add-on enabled' : 'Optional add-on'}
-          monthlyTotal={KIRA.pricePerLocation * kiraCount}
+          monthlyTotal={kira.pricePerLocation * kiraCount}
           locations={kiraCount}
           loading={loading}
           muted={!kiraEnabled && !(kiraLocations != null && kiraCount > 0)}

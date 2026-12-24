@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import MainLayout from '@/components/layout/MainLayout'
-import { getCurrentUser } from '@/lib/auth'
+import { getCurrentUser, getEffectiveBranch } from '@/lib/auth'
 import api from '@/lib/api'
 import AccountBillingShell from './components/AccountBillingShell'
 import UsageMeter from './components/UsageMeter'
@@ -16,6 +16,7 @@ import BillingOverview from './components/BillingOverview'
 import { buildBillingOverview, usagePeriodText } from './components/overviewData'
 import { averageCall, daysLeft } from './components/usageDetails'
 import CadanceInvoices from './components/CadanceInvoices'
+import CreditPurchase from './components/CreditPurchase'
 import { Bone, CardSkeleton, MeterSkeleton } from './components/BillingSkeletons'
 import { BouncedCheckFeeSettings } from './components/OverviewTab'
 import {
@@ -57,11 +58,21 @@ export default function BillingPage() {
   const [locationTerms, setLocationTerms] = useState([])
   const [billingSubscription, setBillingSubscription] = useState({})
   const [billingCatalog, setBillingCatalog] = useState(null)
+  const [billingScope, setBillingScope] = useState(null)
   const [billingError, setBillingError] = useState('')
   const [usage, setUsage] = useState(null)
   const [usageError, setUsageError] = useState('')
   const [usageLoading, setUsageLoading] = useState(true)
   const [invoices, setInvoices] = useState({ rows: [], total: 0, loading: true, error: '' })
+  const [credits, setCredits] = useState(null)
+  const [creditLocation, setCreditLocation] = useState('')
+
+  useEffect(() => {
+    const syncBranch = () => setCreditLocation(getEffectiveBranch() || '')
+    syncBranch()
+    window.addEventListener('branch-change', syncBranch)
+    return () => window.removeEventListener('branch-change', syncBranch)
+  }, [])
 
   useEffect(() => {
     const user = getCurrentUser()
@@ -72,13 +83,15 @@ export default function BillingPage() {
     })
 
     async function loadBillingData() {
-      const [payRes, pkgRes, locationRes, cadanceRes, usageRes] = await Promise.all([
+      const [payRes, pkgRes, locationRes, cadanceRes, usageRes, creditRes] = await Promise.all([
         api.get('/api/payment?limit=50'),
         api.get('/api/customer-package?status=active&limit=100'),
         api.get('/api/location?limit=200'),
         api.get('/api/organisation/cadance-subscription'),
         api.get('/api/organisation/cadance-usage'),
+        api.get('/api/organisation/cadance-credits'),
       ])
+      if (creditRes.success) setCredits(creditRes.data)
       if (usageRes.success) {
         setUsage(usageRes.data)
         const meteredSms = usageRes.data?.organisation?.outboundSmsSegments
@@ -101,7 +114,10 @@ export default function BillingPage() {
         setBillingSubscription(sub)
         setLocationTerms(Array.isArray(cadanceRes.data?.locationTerms) ? cadanceRes.data.locationTerms : [])
         setBillingCatalog(cadanceRes.data?.catalog || null)
-        if (cadanceRes.data?.name) setAccount((current) => ({ ...current, name: cadanceRes.data.name }))
+        setBillingScope(cadanceRes.data?.scope || { type: 'organisation' })
+        if (cadanceRes.data?.scope?.type === 'location' && cadanceRes.data.scope.locationName) {
+          setAccount((current) => ({ ...current, name: cadanceRes.data.scope.locationName }))
+        } else if (cadanceRes.data?.name) setAccount((current) => ({ ...current, name: cadanceRes.data.name }))
         if (cadanceRes.data?.locationCount != null) {
           setLocationsUsed(cadanceRes.data.locationCount)
         }
@@ -131,12 +147,30 @@ export default function BillingPage() {
 
   const locationCount = locationsUsed == null ? 1 : Math.max(1, locationsUsed)
   const smsAllowance = usage?.allowance?.outboundSmsSegments ?? outboundSmsAllowance({ kiraEnabled }) * locationCount
+  const callLimit = usage?.allowance?.callMinutes ?? null
+  const studioChoices = credits?.locations || usage?.locations || []
+  const scopedLocation = billingScope?.type === 'location' ? String(billingScope.locationID || '') : ''
+  const activeCreditLocation = scopedLocation || creditLocation
+  const creditStudio = studioChoices.find((row) => String(row.locationID) === String(activeCreditLocation))
+  const reloadUsage = async () => {
+    const [usageRes, creditRes] = await Promise.all([
+      api.get('/api/organisation/cadance-usage'),
+      api.get('/api/organisation/cadance-credits'),
+    ])
+    if (usageRes.success) {
+      setUsage(usageRes.data)
+      if (usageRes.data?.organisation?.outboundSmsSegments != null) setOutboundSmsUsed(usageRes.data.organisation.outboundSmsSegments)
+      if (usageRes.data?.organisation?.connectedCallMinutes != null) setCallMinutesUsed(usageRes.data.organisation.connectedCallMinutes)
+    }
+    if (creditRes.success) setCredits(creditRes.data)
+  }
   const invoicePreview = useMemo(
     () => {
       const preview = buildCadanceInvoicePreview({
         locationCount,
         kiraEnabled,
         outboundSmsUsed: outboundSmsUsed ?? 0,
+        catalog: billingCatalog,
       })
       const mixed = cadanceStatus !== 'trial' && locationTerms.some(
         (term) => term.subscriptionOverride && term.subscriptionOverride !== 'inherit',
@@ -171,7 +205,7 @@ export default function BillingPage() {
         mixed: true,
       }
     },
-    [locationCount, kiraEnabled, outboundSmsUsed, locationTerms, cadanceStatus],
+    [locationCount, kiraEnabled, outboundSmsUsed, locationTerms, cadanceStatus, billingCatalog],
   )
 
   const overview = useMemo(
@@ -239,6 +273,8 @@ export default function BillingPage() {
             timeZone={overview.timeZone}
             loading={loadingBilling}
             error={billingError}
+            catalog={billingCatalog}
+            subscription={billingSubscription}
           />
         )}
 
@@ -255,30 +291,72 @@ export default function BillingPage() {
         )}
         {active === 'sms' && (
           <div className="space-y-4">
+            {!overview.trial && studioChoices.length > 1 ? (
+              <label className="block text-sm text-[#33475b]">
+                Studio
+                <select
+                  aria-label="Credit studio"
+                  value={creditLocation}
+                  onChange={(event) => setCreditLocation(event.target.value)}
+                  className="mt-1 block rounded-md border border-[#cbd6e2] bg-white px-3 py-2 text-sm"
+                >
+                  <option value="">All studios</option>
+                  {studioChoices.map((location) => (
+                    <option key={String(location.locationID)} value={String(location.locationID)}>{location.name}</option>
+                  ))}
+                </select>
+              </label>
+            ) : null}
             {usageLoading ? <MeterSkeleton label="Loading SMS usage" /> : <UsageMeter
               title="SMS segments"
-              used={outboundSmsUsed}
-              limit={smsAllowance}
+              used={creditStudio ? creditStudio.sms.used : outboundSmsUsed}
+              limit={creditStudio ? creditStudio.sms.limit : smsAllowance}
               unit="outbound segments"
-              tier={`${smsAllowance.toLocaleString()} outbound included ${overview.trial ? 'for the whole trial' : 'this cycle'}`}
+              tier={creditStudio
+                ? `${creditStudio.sms.limit.toLocaleString()} outbound for ${creditStudio.name}${creditStudio.sms.credits ? `, including ${creditStudio.sms.credits.toLocaleString()} credits` : ''}`
+                : `${smsAllowance.toLocaleString()} outbound ${overview.trial ? 'for the whole trial' : 'across studios, each with its own limit'}${usage?.allowance?.creditSmsSegments ? `, including ${usage.allowance.creditSmsSegments.toLocaleString()} credits` : ''}`}
               stats={usage ? [
-                { label: 'Remaining', value: overview.sms.remaining.toLocaleString() },
+                { label: 'Remaining', value: (creditStudio ? creditStudio.sms.remaining : overview.sms.remaining).toLocaleString() },
                 { label: 'Usage period', value: usagePeriodText(usage.cycle, overview.timeZone) },
                 { label: 'Days left', value: daysLeft(usage.cycle) ?? '—' },
               ] : []}
-              note="Track all inbound and outbound segments (staff, workflows, agents). Only outbound draws from the shared allowance. Overage is $0.03 per outbound segment."
+              note={`Each studio uses only its own outbound segments and credits. Sending stops for that studio when its limit is reached. Extra credits are $${Number(credits?.prices?.smsSegment ?? billingCatalog?.smsOverageRate ?? 0.03).toFixed(2)} per outbound segment and expire at the end of the cycle.`}
             />}
+            <CreditPurchase
+              kind="sms"
+              account={credits}
+              locationID={activeCreditLocation}
+              locations={studioChoices}
+              onLocationChange={setCreditLocation}
+              onPurchased={reloadUsage}
+            />
             <UsageByLocation usage={usage} mode="sms" loading={usageLoading} error={usageError} />
           </div>
         )}
         {active === 'call-minutes' && (
           <div className="space-y-4">
+            {!overview.trial && studioChoices.length > 1 ? (
+              <label className="block text-sm text-[#33475b]">
+                Studio
+                <select
+                  aria-label="Credit studio"
+                  value={creditLocation}
+                  onChange={(event) => setCreditLocation(event.target.value)}
+                  className="mt-1 block rounded-md border border-[#cbd6e2] bg-white px-3 py-2 text-sm"
+                >
+                  <option value="">All studios</option>
+                  {studioChoices.map((location) => (
+                    <option key={String(location.locationID)} value={String(location.locationID)}>{location.name}</option>
+                  ))}
+                </select>
+              </label>
+            ) : null}
             {usageLoading ? <MeterSkeleton label="Loading call usage" /> : <UsageMeter
               title="Call minutes"
-              used={callMinutesUsed}
-              limit={null}
+              used={creditStudio ? creditStudio.calls.used : callMinutesUsed}
+              limit={overview.trial ? null : creditStudio ? creditStudio.calls.limit : callLimit}
               unit="minutes"
-              tier="No voice pricing in V1"
+              tier={overview.trial ? 'Trial AI calls stop at 15 minutes' : creditStudio ? `${Number(creditStudio.calls.limit || 0).toLocaleString()} connected minutes for ${creditStudio.name}` : `${Number(callLimit || 0).toLocaleString()} connected minutes across studios, each with its own limit`}
               stats={usage ? [
                 {
                   label: overview.calls.aiLimit != null ? 'AI minutes in trial' : 'AI minutes',
@@ -289,8 +367,16 @@ export default function BillingPage() {
                 { label: 'Average call', value: averageCall(usage.activity?.organisation) },
                 { label: 'Usage period', value: usagePeriodText(usage.cycle, overview.timeZone) },
               ] : []}
-              note="Track all connected inbound and outbound minutes by location — staff and AI. Shown on the account for visibility; $0 on the Cadance invoice."
+              note={`Each studio uses only its own connected minutes and credits. New outbound and AI calls stop for that studio when its limit is reached. Customers can still call in. Extra minutes are $${Number(credits?.prices?.callMinute ?? billingCatalog?.callMinuteRate ?? 0.05).toFixed(2)} each and expire at the end of the cycle. Voice stays $0 on the Cadance invoice.`}
             />}
+            <CreditPurchase
+              kind="minutes"
+              account={credits}
+              locationID={activeCreditLocation}
+              locations={studioChoices}
+              onLocationChange={setCreditLocation}
+              onPurchased={reloadUsage}
+            />
             <UsageByLocation usage={usage} mode="calls" loading={usageLoading} error={usageError} />
           </div>
         )}
@@ -304,6 +390,7 @@ export default function BillingPage() {
               outboundSmsUsed={outboundSmsUsed ?? 0}
               callMinutesUsed={callMinutesUsed}
               trial={overview.trial}
+              catalog={billingCatalog}
             />}
             <CadanceInvoices />
             <InvoicesTab payments={payments} loading={loadingBilling} />

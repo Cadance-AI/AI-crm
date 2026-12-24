@@ -33,9 +33,11 @@ function termLabel(term) {
   return term.termStatus || '—'
 }
 
-function includedSms(term) {
-  if (term.subscription === 'core_kira') return `${(CORE.outboundSmsIncluded + KIRA.outboundSmsIncluded).toLocaleString()} outbound segments`
-  if (term.subscription === 'core') return `${CORE.outboundSmsIncluded.toLocaleString()} outbound segments`
+function includedSms(term, catalog) {
+  const coreSms = Number(catalog?.core?.outboundSmsIncluded ?? CORE.outboundSmsIncluded)
+  const kiraSms = Number(catalog?.kira?.outboundSmsIncluded ?? KIRA.outboundSmsIncluded)
+  if (term.subscription === 'core_kira') return `${(coreSms + kiraSms).toLocaleString()} outbound segments`
+  if (term.subscription === 'core') return `${coreSms.toLocaleString()} outbound segments`
   if (term.subscription === 'trial') return 'Shared trial limit'
   return 'None'
 }
@@ -50,7 +52,7 @@ function Detail({ label, value }) {
 }
 
 /** Contact, period, and usage details of one location. */
-function LocationDetails({ term, used, usage, timeZone }) {
+function LocationDetails({ term, used, usage, timeZone, catalog }) {
   const id = String(term.locationID)
   const contact = usage?.activity?.contacts?.[id]
   const activity = activityFor(usage, id)
@@ -67,7 +69,7 @@ function LocationDetails({ term, used, usage, timeZone }) {
             : `${formatTermDate(term.currentPeriodStart, timeZone)} – ${formatTermDate(term.currentPeriodEnd, timeZone)}`
         }
       />
-      <Detail label="Included SMS" value={includedSms(term)} />
+      <Detail label="Included SMS" value={includedSms(term, catalog)} />
       <Detail label="Messages sent" value={count(activity?.outboundMessages)} />
       <Detail label="Messages received" value={count(activity?.inboundMessages)} />
       <Detail label="Failed or undelivered" value={count(activity?.failedMessages)} />
@@ -130,11 +132,16 @@ export default function LocationBillingList({
           <h2 className="text-lg font-semibold text-[#33475b]">Locations</h2>
           <p className="mt-1 text-sm text-[#516f90]">
             Core {formatMoney(corePrice)} and optional Kira {formatMoney(kiraPrice)} per location / month.
-            Each location renews on its own date.
+            {subscription.discountType === 'percentage' && Number(subscription.discountValue) > 0
+              ? ` This organisation has a ${Number(subscription.discountValue)}% discount on Core and Kira.`
+              : subscription.discountType === 'fixed' && Number(subscription.discountValue) > 0
+                ? ` This organisation has $${Number(subscription.discountValue).toFixed(2)} off each billed location.`
+                : ''}
+            {' '}Each location renews on its own date.
           </p>
         </div>
         <div className="text-right">
-          <p className="text-sm text-[#516f90]">Organisation total</p>
+          <p className="text-sm text-[#516f90]">{terms.length === 1 ? 'Studio total' : 'Organisation total'}</p>
           {loading ? (
             <Bone className="ml-auto mt-2 h-6 w-28" />
           ) : (
@@ -249,6 +256,7 @@ export default function LocationBillingList({
                         used={usageByLocation.get(String(term.locationID))}
                         usage={usage}
                         timeZone={timeZone}
+                        catalog={catalog}
                       />
                     </td>
                   </tr>
@@ -276,7 +284,7 @@ export default function LocationBillingList({
             <tfoot>
               <tr className="bg-[#f5f8fa]">
                 <td className="px-3 py-2.5 font-semibold text-[#33475b]" colSpan={6}>
-                  Organisation total
+                  {terms.length === 1 ? 'Studio total' : 'Organisation total'}
                 </td>
                 <td className="px-3 py-2.5 font-semibold text-[#33475b]">
                   {usage ? Number(usage.organisation?.outboundSmsSegments || 0).toLocaleString() : '—'}

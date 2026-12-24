@@ -27,7 +27,14 @@ function monthlyPrice(term, subscription, prices) {
   const override = term.subscriptionOverride || 'inherit'
   if (override === 'none') return 0
   const kira = override === 'core_kira' || (override === 'inherit' && Boolean(subscription.kiraEnabled))
-  return prices.core + (kira ? prices.kira : 0)
+  const list = prices.core + (kira ? prices.kira : 0)
+  if (subscription.discountType === 'percentage' && Number(subscription.discountValue) > 0) {
+    return money(list * (1 - Math.min(100, Number(subscription.discountValue)) / 100))
+  }
+  if (subscription.discountType === 'fixed' && Number(subscription.discountValue) > 0) {
+    return money(Math.max(0, list - Number(subscription.discountValue)))
+  }
+  return list
 }
 
 /** What a location is charged when it renews. A scheduled Kira removal is not renewed. */
@@ -85,7 +92,7 @@ export function buildBillingOverview({ subscription = {}, terms = [], usage = nu
 
   const afterTrial = locations.length
     ? locations.reduce((sum, location) => sum + location.afterTrial, 0)
-    : locationCount * (prices.core + (subscription.kiraEnabled ? prices.kira : 0))
+    : locationCount * monthlyPrice({ subscriptionOverride: subscription.kiraEnabled ? 'core_kira' : 'core' }, subscription, prices)
 
   const used = Number(usage?.organisation?.outboundSmsSegments || 0)
   const allowance = Number(usage?.allowance?.outboundSmsSegments || 0)
@@ -96,6 +103,18 @@ export function buildBillingOverview({ subscription = {}, terms = [], usage = nu
     timeZone,
     locations,
     mix,
+    prices: {
+      core: prices.core,
+      kira: prices.kira,
+      smsOverageRate: catalog?.smsOverageRate ?? usage?.prices?.smsOverageRate ?? null,
+      callMinuteRate: catalog?.callMinuteRate ?? usage?.prices?.callMinuteRate ?? null,
+    },
+    discountLabel:
+      subscription.discountType === 'percentage' && Number(subscription.discountValue) > 0
+        ? `${Number(subscription.discountValue)}% off Core and Kira${subscription.discountReason ? ` · ${subscription.discountReason}` : ''}`
+        : subscription.discountType === 'fixed' && Number(subscription.discountValue) > 0
+          ? `$${Number(subscription.discountValue).toFixed(2)} off each location${subscription.discountReason ? ` · ${subscription.discountReason}` : ''}`
+          : '',
     monthlyTotal: money(locations.reduce((sum, location) => sum + location.charge, 0)),
     afterTrial: money(afterTrial),
     nextPayment: {
@@ -105,7 +124,7 @@ export function buildBillingOverview({ subscription = {}, terms = [], usage = nu
       splitDates: dueNext.length < renewing.length,
     },
     sms: {
-      remaining: Math.max(0, allowance - used),
+      remaining: usage?.organisation?.remainingSmsSegments ?? Math.max(0, allowance - used),
       inbound: Number(usage?.organisation?.inboundSmsSegments || 0),
       overageSegments: Number(usage?.organisation?.overageSegments || 0),
       overageAmount: money(usage?.organisation?.overageAmount),

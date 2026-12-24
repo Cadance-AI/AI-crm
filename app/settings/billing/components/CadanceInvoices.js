@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Download, FileText } from 'lucide-react'
 import api, { getApiBaseUrl } from '@/lib/api'
-import { getToken } from '@/lib/auth'
+import { getEffectiveBranch, getToken } from '@/lib/auth'
 import { formatMoney } from './billingData'
 import { TableSkeleton } from './BillingSkeletons'
 
@@ -14,6 +14,7 @@ const TYPE_LABELS = {
   final_usage: 'Final usage',
   credit: 'Credit note',
   adjustment: 'Adjustment',
+  credit_purchase: 'Credit purchase',
 }
 
 function formatDate(value, timeZone) {
@@ -35,8 +36,12 @@ function periodText(invoice) {
 }
 
 export async function downloadInvoicePdf(invoice, { fetchImpl = fetch, baseUrl = getApiBaseUrl(), token = getToken() } = {}) {
+  const branch = getEffectiveBranch()
   const response = await fetchImpl(`${baseUrl}/api/organisation/cadance-invoices/${invoice._id}/pdf`, {
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
+    headers: {
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(branch ? { 'x-location-id': branch } : {}),
+    },
     cache: 'no-store',
   })
   if (!response.ok) {

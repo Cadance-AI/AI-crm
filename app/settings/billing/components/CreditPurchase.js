@@ -1,0 +1,139 @@
+'use client'
+
+import { useMemo, useState } from 'react'
+import api from '@/lib/api'
+import { ConfirmDialog } from '@/components/ui/confirm-dialog'
+import { CREDIT_PURCHASE_MAX, CREDIT_PURCHASE_MIN, creditQuote, formatMoney } from './billingData'
+
+export default function CreditPurchase({ kind, account, locationID, locations = [], onLocationChange, onPurchased }) {
+  const studio = (account?.locations || locations).find((row) => String(row.locationID) === String(locationID || ''))
+  const bucket = kind === 'minutes' ? account?.calls : account?.sms
+  const [amount, setAmount] = useState('10')
+  const [confirm, setConfirm] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [done, setDone] = useState('')
+  const minimum = Number(account?.prices?.minimum ?? CREDIT_PURCHASE_MIN)
+  const maximum = Number(account?.prices?.maximum ?? CREDIT_PURCHASE_MAX)
+  const quote = useMemo(() => creditQuote(kind, amount, account?.prices || {}), [kind, amount, account?.prices])
+  const label = kind === 'minutes' ? 'call minutes' : 'SMS segments'
+  const choices = account?.locations || locations
+
+  if (!bucket?.canBuy) return null
+
+  const requestPurchase = () => {
+    setError('')
+    setDone('')
+    if (!locationID) {
+      setError('Choose the studio these credits belong to.')
+      return
+    }
+    const value = Number(amount)
+    if (!Number.isFinite(value) || value < minimum || value > maximum) {
+      setError(`Enter an amount from $${minimum} to $${maximum.toLocaleString()}.`)
+      return
+    }
+    if (!quote || quote.quantity < 1) {
+      setError('That amount does not buy any credits.')
+      return
+    }
+    setConfirm(true)
+  }
+
+  return (
+    <section className="rounded-lg border border-[#e5e8eb] bg-white p-5 shadow-sm">
+      <h2 className="text-lg font-semibold text-[#33475b]">Buy more {label}</h2>
+      <p className="mt-1 text-sm text-[#516f90]">
+        Add {label} for one studio before or after its limit is reached. These credits stay with that studio and expire when the cycle ends.
+      </p>
+      <div className="mt-4 flex flex-wrap items-end gap-3">
+        {choices.length > 1 ? (
+          <label className="text-sm text-[#33475b]">
+            Studio
+            <select
+              aria-label="Buy credits for studio"
+              value={locationID || ''}
+              onChange={(event) => onLocationChange?.(event.target.value)}
+              className="mt-1 block rounded-md border border-[#cbd6e2] bg-white px-3 py-2 text-sm"
+            >
+              <option value="">Choose a studio</option>
+              {choices.map((location) => (
+                <option key={String(location.locationID)} value={String(location.locationID)}>{location.name}</option>
+              ))}
+            </select>
+          </label>
+        ) : (
+          <p className="text-sm text-[#33475b]">{studio?.name || 'This studio'}</p>
+        )}
+        <label className="text-sm text-[#33475b]">
+          Amount
+          <input
+            type="number"
+            min={minimum}
+            max={maximum}
+            step="0.01"
+            value={amount}
+            onChange={(event) => setAmount(event.target.value)}
+            className="mt-1 block w-36 rounded-md border border-[#cbd6e2] px-3 py-2 text-sm"
+          />
+        </label>
+        <p className="pb-2 text-sm text-[#516f90]">
+          {quote
+            ? `${quote.quantity.toLocaleString()} ${quote.unit} for ${formatMoney(quote.charge, { cents: true })} at ${formatMoney(quote.rate, { cents: true })} each`
+            : 'Enter an amount'}
+        </p>
+        <button
+          type="button"
+          onClick={requestPurchase}
+          className="h-9 rounded-full bg-primary px-4 text-sm font-semibold text-primary-foreground"
+        >
+          Buy credits
+        </button>
+      </div>
+      <p className="mt-3 text-xs leading-5 text-[#516f90]">
+        Minimum ${minimum}. Card checkout is off, so this adds an unpaid Cadance invoice. Other studios cannot use these credits.
+      </p>
+      {studio ? (
+        <p className="mt-2 text-sm text-[#516f90]">
+          {studio.name}: {kind === 'minutes'
+            ? `${Number(studio.calls?.used || 0).toLocaleString()} of ${Number(studio.calls?.limit || 0).toLocaleString()} minutes used`
+            : `${Number(studio.sms?.used || 0).toLocaleString()} of ${Number(studio.sms?.limit || 0).toLocaleString()} segments used`}
+        </p>
+      ) : null}
+      {error ? <p className="mt-2 text-sm text-destructive">{error}</p> : null}
+      {done ? <p className="mt-2 text-sm text-emerald-700">{done}</p> : null}
+
+      <ConfirmDialog
+        open={confirm}
+        title={`Buy ${label}?`}
+        description={
+          quote
+            ? `Add ${quote.quantity.toLocaleString()} ${quote.unit} to ${studio?.name || 'this studio'} for ${formatMoney(quote.charge, { cents: true })}. They expire at the end of this usage cycle.`
+            : ''
+        }
+        warnings={['An unpaid Cadance invoice will be issued. Card checkout is not on yet.']}
+        confirmLabel="Buy credits"
+        busy={busy}
+        onConfirm={async () => {
+          setBusy(true)
+          setError('')
+          const res = await api.post('/api/organisation/cadance-credits/purchase', {
+            kind,
+            amount: Number(amount),
+            requestID: crypto.randomUUID(),
+            locationID,
+          })
+          setBusy(false)
+          setConfirm(false)
+          if (!res.success) {
+            setError(res.error || res.message || 'Could not buy credits')
+            return
+          }
+          setDone(`${quote.quantity.toLocaleString()} ${quote.unit} were added to ${studio?.name || 'this studio'} for this cycle.`)
+          onPurchased?.()
+        }}
+        onCancel={() => setConfirm(false)}
+      />
+    </section>
+  )
+}

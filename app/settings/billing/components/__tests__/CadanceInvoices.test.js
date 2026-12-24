@@ -11,6 +11,7 @@ vi.mock('@/lib/api', () => ({
 
 vi.mock('@/lib/auth', () => ({
   getToken: () => 'token-1',
+  getEffectiveBranch: () => 'studio-1',
 }))
 
 const invoices = [
@@ -119,7 +120,7 @@ describe('CadanceInvoices', () => {
     await downloadInvoicePdf(invoices[0], { fetchImpl })
 
     expect(fetchImpl).toHaveBeenCalledWith('http://api.test/api/organisation/cadance-invoices/inv-1/pdf', {
-      headers: { Authorization: 'Bearer token-1' },
+      headers: { Authorization: 'Bearer token-1', 'x-location-id': 'studio-1' },
       cache: 'no-store',
     })
     expect(click).toHaveBeenCalled()

@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
-import { Building2, LayoutDashboard, Tags } from 'lucide-react'
+import { Building2, LayoutDashboard, ScrollText, Tags } from 'lucide-react'
 import { BrandLockup } from '@/components/shared/BrandLogo'
 import OwnerHeader, { ProfileMenu } from './OwnerHeader'
 import { clearOwnerSession, getOwnerUser } from '@/lib/ownerAuth'
@@ -27,7 +27,13 @@ const NAV = [
     href: '/owner/catalog',
     label: 'Catalog',
     icon: Tags,
-    hint: 'V1 prices: Core, Kira, and SMS overage',
+    hint: 'Edit Core, Kira, included usage, and credit prices',
+  },
+  {
+    href: '/owner/audit',
+    label: 'Audit',
+    icon: ScrollText,
+    hint: 'Catalog, plan, discount, credit, and invoice changes',
   },
 ]
 

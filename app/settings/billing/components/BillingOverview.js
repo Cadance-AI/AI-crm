@@ -2,7 +2,7 @@
 
 import DonutChart from '@/components/dashboard/widgets/DonutChart'
 import { RankedBarList } from '@/components/owner-dashboard/widgets/shared'
-import { CORE, KIRA, SMS_OVERAGE_RATE, formatMoney } from './billingData'
+import { formatMoney } from './billingData'
 import { formatBillingDate, usagePeriodText } from './overviewData'
 import LocationSubscriptionCards from './LocationSubscriptionCards'
 import UsageMeter from './UsageMeter'
@@ -45,7 +45,8 @@ function SubscriptionFigure({ overview }) {
       rows={[
         { label: 'Locations', value: overview.locations.length },
         { label: 'Monthly total', value: overview.trial ? 'Free during trial' : formatMoney(overview.monthlyTotal, { cents: true }) },
-        { label: 'Per location', value: `Core ${formatMoney(CORE.pricePerLocation)} · Kira ${formatMoney(KIRA.pricePerLocation)}` },
+        { label: 'Per location', value: `Core ${formatMoney(overview.prices?.core)} · Kira ${formatMoney(overview.prices?.kira)}` },
+        ...(overview.discountLabel ? [{ label: 'Discount', value: overview.discountLabel }] : []),
       ]}
     />
   )
@@ -201,9 +202,11 @@ export default function BillingOverview({
             <button type="button" onClick={() => onNavigate('plans')} className={outlineButton}>
               Manage subscriptions
             </button>
-            <button type="button" onClick={() => onNavigate('locations')} className={outlineButton}>
-              Manage locations
-            </button>
+            {overview.locations.length > 1 ? (
+              <button type="button" onClick={() => onNavigate('locations')} className={outlineButton}>
+                Manage locations
+              </button>
+            ) : null}
             <button
               type="button"
               disabled
@@ -245,7 +248,7 @@ export default function BillingOverview({
             used={usage.organisation?.outboundSmsSegments}
             limit={usage.allowance?.outboundSmsSegments}
             unit="outbound segments"
-            tier={trial ? 'Trial limit for the whole organisation' : 'Included across all subscribed locations this cycle'}
+            tier={trial ? 'Trial limit for the whole organisation' : overview.locations.length === 1 ? `${overview.locations[0].name} keeps its own outbound segments` : 'Each studio keeps its own outbound segments'}
             primaryLabel="View usage"
             onPrimary={() => onNavigate('sms')}
             stats={[
@@ -256,15 +259,15 @@ export default function BillingOverview({
             note={
               trial
                 ? 'Only outbound segments use the trial limit. Inbound is tracked.'
-                : `Only outbound segments use the allowance. Extra segments cost $${SMS_OVERAGE_RATE.toFixed(2)} each.`
+                : `A studio can use only its own segments and credits. Extra segments cost $${Number(overview.prices?.smsOverageRate ?? usage?.prices?.smsOverageRate ?? 0).toFixed(2)} each.`
             }
           />
           <UsageMeter
             title="Call Minutes"
             used={usage.organisation?.connectedCallMinutes}
-            limit={null}
+            limit={trial ? null : usage.allowance?.callMinutes}
             unit="connected minutes"
-            tier="Tracked for every connected call, staff and AI"
+            tier={trial ? 'Tracked for every connected call, staff and AI' : overview.locations.length === 1 ? `${overview.locations[0].name} keeps its own connected minutes` : 'Each studio keeps its own connected minutes'}
             primaryLabel="View usage"
             onPrimary={() => onNavigate('call-minutes')}
             stats={[
@@ -275,7 +278,7 @@ export default function BillingOverview({
               },
               { label: 'Voice charge', value: formatMoney(0, { cents: true }) },
             ]}
-            note="No voice charge in V1. A call transferred from AI to staff counts once."
+            note={trial ? 'No voice charge in V1. A call transferred from AI to staff counts once.' : 'A studio cannot use another studio’s call minutes. Voice stays $0 on the invoice.'}
           />
         </div>
       ) : null}
