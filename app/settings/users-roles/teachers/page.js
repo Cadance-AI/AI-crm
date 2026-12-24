@@ -133,6 +133,7 @@ function TeacherFormDialog({ open, onClose, onSaved, initial }) {
       // Teacher edits go through /api/user — /api/teacher is a read-only router.
       result = await api.put(`/api/user/${initial._id}`, {
         name: form.name.trim(),
+        email: form.email.trim(),
         phoneNumber: form.phoneNumber.trim() || undefined,
         specialties: form.specialties,
         bio: form.bio.trim() || undefined,
@@ -189,8 +190,7 @@ function TeacherFormDialog({ open, onClose, onSaved, initial }) {
                 value={form.email}
                 onChange={(e) => setField('email', e.target.value)}
                 placeholder="email@studio.com"
-                disabled={isEdit}
-                className="h-9 w-full rounded-lg border border-border bg-background px-3 text-[13px] text-foreground outline-none focus:border-primary disabled:opacity-60"
+                className="h-9 w-full rounded-lg border border-border bg-background px-3 text-[13px] text-foreground outline-none focus:border-primary"
               />
             </FormField>
           </div>
