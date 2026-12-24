@@ -8,6 +8,12 @@ import { useCardProcessor } from "@/app/settings/payments/useCardProcessor";
 import { openCheckoutTab, navigateCheckoutTab, closeCheckoutTab, CHECKOUT_TOAST } from "@/lib/clover";
 import { toast } from "@/components/ui/toast";
 import SearchableSelect from "@/components/ui/searchable-select";
+import {
+  appendFuturePaymentRow,
+  fillBlankFutureRemainder,
+  removeFuturePaymentRow,
+  updateFuturePaymentAmount,
+} from "@/lib/flexibleFuturePayments";
 
 import { PAYMENT_METHODS_WITH_SAVED_CARD, SHARE_LINK_METHOD, SHORTFALL_METHODS, SHORTFALL_METHODS_WITH_TERMINAL, TIP_METHODS } from "@/lib/paymentMethods";
 import WalletShortfallField, { walletShortfall } from "@/components/payments/WalletShortfallField";
@@ -368,35 +374,20 @@ export default function NewEnrollmentPackageInline({
     }));
   }
 
-  // Editing one amount still re-spreads the leftover across the *other* rows.
-  // Adding a row must not wipe amounts staff already typed — only the new row
-  // takes what is left to schedule (Issue: Flexible $600 → add → became $700/$700).
-  function splitEvenly(rows, remaining) {
-    const base = rows.length ? Math.floor((remaining / rows.length) * 100) / 100 : 0;
-    return rows.map((c, i) => ({
-      ...c,
-      amount: (i === rows.length - 1 ? Number((remaining - base * (rows.length - 1)).toFixed(2)) : base).toFixed(2),
-    }));
-  }
-
+  // A typed amount stays until staff change that same row. Adding a row only
+  // fills the new row with whatever is still left to schedule.
   function addFuturePayment() {
     setForm((prev) => {
-      const rows = prev.billing.futurePayments;
       const remaining = total - Number(prev.billing.initialAmount || 0);
-      const scheduled = rows.reduce((sum, c) => sum + (Number(c.amount) || 0), 0);
-      const leftover = Math.max(0, Number((remaining - scheduled).toFixed(2)));
       return {
         ...prev,
         billing: {
           ...prev.billing,
-          futurePayments: [
-            ...rows,
-            {
-              _key: String(Date.now() + Math.random()),
-              dueDate: "",
-              amount: leftover > 0 ? leftover.toFixed(2) : "",
-            },
-          ],
+          futurePayments: appendFuturePaymentRow(prev.billing.futurePayments, remaining, {
+            _key: String(Date.now() + Math.random()),
+            dueDate: "",
+            amount: "",
+          }),
         },
       };
     });
@@ -405,25 +396,9 @@ export default function NewEnrollmentPackageInline({
   function updateFuturePayment(key, field, value) {
     setForm((prev) => {
       const rows = prev.billing.futurePayments;
-      if (field !== "amount") {
-        return {
-          ...prev,
-          billing: {
-            ...prev.billing,
-            futurePayments: rows.map((c) => (c._key === key ? { ...c, [field]: value } : c)),
-          },
-        };
-      }
-      // Editing one row's amount short-pays or over-pays it relative to what
-      // was scheduled — spread the remaining balance evenly across the other
-      // rows so the total always stays balanced, whichever row was touched.
-      const remaining = total - Number(prev.billing.initialAmount || 0);
-      const leftover = Math.max(0, remaining - (Number(value) || 0));
-      const otherRows = rows.filter((c) => c._key !== key);
-      const splitOthers = splitEvenly(otherRows, leftover);
-      const futurePayments = rows.map((c) =>
-        c._key === key ? { ...c, amount: value } : splitOthers.find((o) => o._key === c._key),
-      );
+      const futurePayments = field === "amount"
+        ? updateFuturePaymentAmount(rows, key, value)
+        : rows.map((c) => (c._key === key ? { ...c, [field]: value } : c));
       return { ...prev, billing: { ...prev.billing, futurePayments } };
     });
   }
@@ -433,7 +408,7 @@ export default function NewEnrollmentPackageInline({
       ...prev,
       billing: {
         ...prev.billing,
-        futurePayments: prev.billing.futurePayments.filter((c) => c._key !== key),
+        futurePayments: removeFuturePaymentRow(prev.billing.futurePayments, key),
       },
     }));
   }
@@ -1182,19 +1157,20 @@ export default function NewEnrollmentPackageInline({
                         step="any"
                         placeholder="0.00"
                         value={form.billing.initialAmount}
-                        onChange={(e) =>
-                          setForm((p) => {
-                            const remaining = total - (Number(e.target.value) || 0);
-                            return {
-                              ...p,
-                              billing: {
-                                ...p.billing,
-                                initialAmount: e.target.value,
-                                futurePayments: splitEvenly(p.billing.futurePayments, remaining),
-                              },
-                            };
-                          })
-                        }
+                        onChange={(e) => {
+                          const value = e.target.value;
+                          setForm((p) => ({
+                            ...p,
+                            billing: {
+                              ...p.billing,
+                              initialAmount: value,
+                              futurePayments: fillBlankFutureRemainder(
+                                p.billing.futurePayments,
+                                total - Number(value || 0),
+                              ),
+                            },
+                          }));
+                        }}
                         className="h-9 w-full rounded-lg border border-border bg-background pl-6 pr-3 text-[12px] outline-none focus:border-primary"
                       />
                     </div>
