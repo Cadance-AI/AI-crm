@@ -29,7 +29,8 @@ import {
 } from '@/components/ui/table'
 import UsersDialog from './components/UsersDialog'
 import SettingsBackHeader from '../components/SettingsBackHeader'
-import { getCurrentUser } from '@/lib/auth'
+import { getCurrentUser, getEffectiveBranch } from '@/lib/auth'
+import { calendarOverride, calendarVisibility } from '@/lib/calendar-visibility'
 import { hasPermission } from '@/lib/permissions'
 import api from '@/lib/api'
 import { useToast } from '@/components/ui/toast'
@@ -102,12 +103,18 @@ export default function UsersPage() {
     return map
   }, [rolesList])
 
-  // A user's own showOnCalendar (true/false) overrides their role; null/undefined
-  // means "inherit the role's setting".
-  function effectiveShowOnCalendar(user) {
-    return user.showOnCalendar === true || user.showOnCalendar === false
-      ? user.showOnCalendar
-      : !!roleShowsOnCalendar[user.role]
+  // Visibility is per studio, so it is read and changed for the studio picked in the
+  // header. Null means "All locations" (switching studio reloads the page).
+  const activeLocationId = getEffectiveBranch()
+
+  function visibilityOf(user) {
+    return calendarVisibility(user, activeLocationId, roleShowsOnCalendar[user.role])
+  }
+
+  function visibilityLabel(user) {
+    const { visible, mixed } = visibilityOf(user)
+    if (mixed) return 'Some studios'
+    return visible ? 'Visible' : 'Hidden'
   }
 
   // Debounce search query
@@ -210,24 +217,42 @@ export default function UsersPage() {
     }
   }
 
-  // Optimistically flip a user's calendar-visibility override, persist it,
-  // and roll back if the request fails.
+  // Optimistically flip a user's calendar visibility at the current studio, persist
+  // it, and roll back if the request fails.
   async function handleToggleShowOnCalendar(user, nextValue) {
     const userId = user._id || user.id
-    setUsersList((prev) =>
-      prev.map((u) => ((u._id || u.id) === userId ? { ...u, showOnCalendar: nextValue } : u))
+    const applyVisibility = ({ showOnCalendar, showOnCalendarByLocation }) => {
+      const merge = (u) =>
+        u && (u._id || u.id) === userId ? { ...u, showOnCalendar, showOnCalendarByLocation } : u
+      setUsersList((prev) => prev.map(merge))
+      setSelectedUser(merge)
+    }
+    applyVisibility(
+      activeLocationId
+        ? {
+            showOnCalendar: user.showOnCalendar,
+            showOnCalendarByLocation: [
+              ...(user.showOnCalendarByLocation || []).filter(
+                (o) => String(o.locationID) !== String(activeLocationId)
+              ),
+              { locationID: activeLocationId, visible: nextValue },
+            ],
+          }
+        : { showOnCalendar: nextValue, showOnCalendarByLocation: [] }
     )
     try {
-      const result = await api.put(`/api/user/${userId}`, { showOnCalendar: nextValue })
+      const result = await api.put(`/api/user/${userId}`, {
+        showOnCalendar: nextValue,
+        ...(activeLocationId ? { calendarLocationID: activeLocationId } : {}),
+      })
       if (!result.success) {
         throw new Error(result.error || 'Unable to update user')
       }
+      if (result.data) applyVisibility(result.data)
     } catch (e) {
       console.error('handleToggleShowOnCalendar', e)
       toast.error({ title: 'Error', message: 'Failed to update calendar visibility' })
-      setUsersList((prev) =>
-        prev.map((u) => ((u._id || u.id) === userId ? { ...u, showOnCalendar: user.showOnCalendar } : u))
-      )
+      applyVisibility(user)
     }
   }
 
@@ -493,17 +518,19 @@ export default function UsersPage() {
                     <TableCell className="py-3 px-4">
                       <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
                         <Switch
-                          checked={effectiveShowOnCalendar(user)}
+                          checked={visibilityOf(user).visible}
                           onCheckedChange={(checked) => handleToggleShowOnCalendar(user, checked)}
                           aria-label="Show on calendar"
                           title={
-                            user.showOnCalendar === true || user.showOnCalendar === false
+                            visibilityOf(user).mixed
+                              ? 'Differs between studios. Pick a studio in the header to change one of them.'
+                              : calendarOverride(user, activeLocationId) !== null
                               ? 'Overridden for this user'
                               : `Inherited from the "${user.role}" role`
                           }
                         />
                         <span className="text-xs text-muted-foreground">
-                          {effectiveShowOnCalendar(user) ? 'Visible' : 'Hidden'}
+                          {visibilityLabel(user)}
                         </span>
                       </div>
                     </TableCell>
@@ -713,15 +740,12 @@ export default function UsersPage() {
                     <span className="text-muted-foreground">Show on Calendar:</span>
                     <div className="flex items-center gap-2">
                       <Switch
-                        checked={effectiveShowOnCalendar(selectedUser)}
-                        onCheckedChange={(checked) => {
-                          setSelectedUser((p) => ({ ...p, showOnCalendar: checked }))
-                          handleToggleShowOnCalendar(selectedUser, checked)
-                        }}
+                        checked={visibilityOf(selectedUser).visible}
+                        onCheckedChange={(checked) => handleToggleShowOnCalendar(selectedUser, checked)}
                         aria-label="Show on calendar"
                       />
                       <span className="text-xs text-muted-foreground">
-                        {effectiveShowOnCalendar(selectedUser) ? 'Visible' : 'Hidden'}
+                        {visibilityLabel(selectedUser)}
                       </span>
                     </div>
                   </div>
