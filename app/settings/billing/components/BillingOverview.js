@@ -7,6 +7,7 @@ import { formatBillingDate, usagePeriodText } from './overviewData'
 import LocationSubscriptionCards from './LocationSubscriptionCards'
 import UsageMeter from './UsageMeter'
 import { AlertList } from './UsageByLocation'
+import { cardLabel } from './PaymentMethods'
 import { daysLeft } from './usageDetails'
 import { Bone, CardSkeleton, FiguresSkeleton, InvoiceTotalSkeleton, LocationCardsSkeleton, MeterSkeleton } from './BillingSkeletons'
 
@@ -52,10 +53,24 @@ function SubscriptionFigure({ overview }) {
   )
 }
 
-function PaymentFigure({ overview, cardCheckout }) {
+function cardStatus(paymentMethods) {
+  if (!paymentMethods) return 'Pay per invoice'
+  if (paymentMethods.scope === 'location') {
+    const studio = paymentMethods.studios?.[0]
+    if (studio?.paidBy === 'studio') return `Auto-pay · ${cardLabel(studio.profile.card)}`
+    if (studio?.paidBy === 'organisation') return 'Auto-pay · Organisation card'
+    return 'Pay per invoice'
+  }
+  const profile = paymentMethods.organisation?.profile
+  if (profile?.autopay) return `Auto-pay · ${cardLabel(profile.card)}`
+  const studios = (paymentMethods.studios || []).filter((studio) => studio.paidBy === 'studio').length
+  return studios ? `Auto-pay for ${studios} studio${studios === 1 ? '' : 's'}` : 'Pay per invoice'
+}
+
+function PaymentFigure({ overview, cardCheckout, paymentMethods }) {
   const { trial, nextPayment, sms } = overview
   const card = cardCheckout
-    ? { label: 'Card payment', value: 'Pay per invoice' }
+    ? { label: 'Card payment', value: cardStatus(paymentMethods) }
     : { label: 'Card on file', value: 'None, checkout is off' }
   if (trial) {
     return (
@@ -179,6 +194,7 @@ export default function BillingOverview({
   familyPayments,
   onNavigate,
   cardCheckout = false,
+  paymentMethods = null,
 }) {
   const { locations, sms, calls, trial } = overview
 
@@ -228,12 +244,25 @@ export default function BillingOverview({
         ) : (
           <div className="mt-6 grid grid-cols-1 gap-8 lg:grid-cols-3">
             <SubscriptionFigure overview={overview} />
-            <PaymentFigure overview={overview} cardCheckout={cardCheckout} />
+            <PaymentFigure overview={overview} cardCheckout={cardCheckout} paymentMethods={paymentMethods} />
             <DateFigure overview={overview} subscription={subscription} usage={usage} />
           </div>
         )}
         <div className="mt-4 border-t border-[#eaf0f6] pt-4 text-sm text-[#516f90]">{familyPayments}</div>
       </section>
+
+      {paymentMethods?.failures?.length ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-900">
+          <span>
+            {paymentMethods.failures.length === 1
+              ? 'An automatic payment failed.'
+              : `${paymentMethods.failures.length} automatic payments failed.`}
+          </span>
+          <button type="button" onClick={() => onNavigate('payment-methods')} className="font-medium underline">
+            Review payment methods
+          </button>
+        </div>
+      ) : null}
 
       <AlertList alerts={usage?.alerts} />
 

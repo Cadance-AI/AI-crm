@@ -19,6 +19,7 @@ import { averageCall, daysLeft } from './components/usageDetails'
 import CadanceInvoices from './components/CadanceInvoices'
 import CreditPurchase from './components/CreditPurchase'
 import CheckoutNotice from './components/CheckoutNotice'
+import PaymentMethods, { cardLabel } from './components/PaymentMethods'
 import { Bone, CardSkeleton, MeterSkeleton } from './components/BillingSkeletons'
 import { BouncedCheckFeeSettings } from './components/OverviewTab'
 import {
@@ -69,7 +70,19 @@ export default function BillingPage() {
   const [credits, setCredits] = useState(null)
   const [creditLocation, setCreditLocation] = useState('')
   const [checkoutNotice, setCheckoutNotice] = useState(null)
+  const [paymentMethods, setPaymentMethods] = useState({ data: null, loading: true, error: '' })
   const router = useRouter()
+
+  const loadPaymentMethods = async () => {
+    const res = await api.get('/api/organisation/cadance-payment-methods')
+    setPaymentMethods(res.success
+      ? { data: res.data, loading: false, error: '' }
+      : { data: null, loading: false, error: res.error || res.message || 'Unable to load payment methods' })
+  }
+
+  useEffect(() => {
+    if (isAuthenticated()) loadPaymentMethods()
+  }, [])
 
   useEffect(() => {
     const syncBranch = () => setCreditLocation(getEffectiveBranch() || '')
@@ -165,6 +178,35 @@ export default function BillingPage() {
       setActive('transactions')
       router.replace('/settings/billing')
       return
+    }
+    if (checkout === 'card_cancel') {
+      setCheckoutNotice({ tone: 'warning', title: 'Card setup cancelled', detail: 'Your payment methods were not changed.' })
+      setActive('payment-methods')
+      router.replace('/settings/billing')
+      return
+    }
+    if (checkout === 'card' && sessionId) {
+      let stopped = false
+      setActive('payment-methods')
+      setCheckoutNotice({ tone: 'pending', title: 'Saving card', detail: 'Checking the card setup with Stripe.' })
+      api.post('/api/organisation/cadance-payment-methods/confirm', { sessionId }).then(async (res) => {
+        if (stopped) return
+        const saved = res.data?.profile
+        setCheckoutNotice(res.success && saved
+          ? {
+              tone: 'success',
+              title: 'Card saved',
+              detail: saved.autopay
+                ? `${cardLabel(saved.card)} will pay new invoices automatically.`
+                : `${cardLabel(saved.card)} is saved. Automatic payments are off.`,
+            }
+          : { tone: 'error', title: 'Card not saved', detail: res.error || res.message || 'Please try adding the card again.' })
+        await loadPaymentMethods()
+        router.replace('/settings/billing')
+      })
+      return () => {
+        stopped = true
+      }
     }
     if (checkout !== 'success' || !sessionId) return
     let cancelled = false
@@ -346,6 +388,7 @@ export default function BillingPage() {
             }
             onNavigate={setActive}
             cardCheckout={cardCheckout}
+            paymentMethods={paymentMethods.data}
           />
         )}
 
@@ -487,11 +530,13 @@ export default function BillingPage() {
         )}
         {active === 'tips' && <TipsTab />}
         {active === 'payment-methods' && (
-          <ReservedSlot title="Payment methods">
-            {credits?.payment?.cardCheckout
-              ? 'Cadance card checkout is on in the Stripe sandbox. Pay unpaid Cadance invoices from the invoices list. Credits are added only after payment succeeds. Family card charges stay on the student payment screens.'
-              : 'Live Cadance card checkout is off in V1. This panel is reserved for the studio&apos;s saved card and Cadance invoices when charging is turned on. Family card charges stay on the student payment screens.'}
-          </ReservedSlot>
+          paymentMethods.data?.cardCheckout === false ? (
+            <ReservedSlot title="Payment methods">
+              {'Live Cadance card checkout is off in V1. This panel is reserved for the studio\'s saved card and Cadance invoices when charging is turned on. Family card charges stay on the student payment screens.'}
+            </ReservedSlot>
+          ) : (
+            <PaymentMethods state={paymentMethods} onReload={loadPaymentMethods} onNavigate={setActive} />
+          )
         )}
         {active === 'company' && <BouncedCheckFeeSettings />}
       </AccountBillingShell>
