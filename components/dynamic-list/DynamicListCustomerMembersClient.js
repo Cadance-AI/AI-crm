@@ -8,6 +8,8 @@ import api from '@/lib/api'
 import { cn, getInitials, formatDate, nameWithMembers } from '@/lib/utils'
 import { summarizeConditions, formatReasonLabel } from '@/lib/dynamic-list-normalize'
 import { buildCustomerQueryParams } from '@/lib/customer-filter-fields'
+import { useSessionServiceOptions } from '@/lib/hooks/useSessionServiceOptions'
+import { usesSessionServices } from '@/lib/session-filter'
 import { extractLeadReasonsList } from '@/lib/workflow-normalize'
 import {
   customerLifecycleColor,
@@ -110,6 +112,7 @@ export default function DynamicListCustomerMembersClient({ listId }) {
     )
   }, [])
 
+  const sessionServices = useSessionServiceOptions(usesSessionServices(list?.conditions))
   const totalPages = Math.max(1, Math.ceil(total / limit))
 
   const confirmReEvaluate = async () => {
@@ -150,7 +153,7 @@ export default function DynamicListCustomerMembersClient({ listId }) {
             </h1>
             <p className="text-[13px] text-muted-foreground">
               {list
-                ? summarizeConditions(list, { leadReasons, locations, ...lookups }, 'customer')
+                ? summarizeConditions(list, { leadReasons, locations, ...lookups, sessionServices }, 'customer')
                 : 'Loading conditions…'}
             </p>
           </div>

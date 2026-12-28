@@ -14,6 +14,8 @@ import {
   summarizeConditions,
 } from '@/lib/dynamic-list-normalize'
 import { toast } from '@/components/ui/toast'
+import { useSessionServiceOptions } from '@/lib/hooks/useSessionServiceOptions'
+import { usesSessionServices } from '@/lib/session-filter'
 import { extractLeadReasonsList } from '@/lib/workflow-normalize'
 import DynamicListFormDialog from '@/components/dynamic-list/DynamicListFormDialog'
 import ConfirmDeleteDynamicListDialog from '@/components/dynamic-list/ConfirmDeleteDynamicListDialog'
@@ -28,6 +30,9 @@ export default function DynamicListManagerClient({ membersPathBase = '/ai-automa
   const [lists, setLists] = useState([])
   const [entityType, setEntityType] = useState(() => parseEntityType(searchParams.get('entityType')))
   const [leadReasons, setLeadReasons] = useState([])
+  const sessionServices = useSessionServiceOptions(
+    entityType === 'customer' && lists.some((list) => usesSessionServices(list?.conditions)),
+  )
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [statusFilter, setStatusFilter] = useState('all')
@@ -284,7 +289,7 @@ export default function DynamicListManagerClient({ membersPathBase = '/ai-automa
                         </span>
                       </td>
                       <td className="max-w-[220px] px-4 py-3 text-[12px] text-foreground">
-                        {summarizeConditions(list, { leadReasons }, list?.entityType || entityType)}
+                        {summarizeConditions(list, { leadReasons, sessionServices }, list?.entityType || entityType)}
                       </td>
                       <td className="px-4 py-3 font-medium text-foreground">{Number(list?.memberCount ?? 0)}</td>
                       <td className="px-4 py-3 text-muted-foreground">{formatDateTime(list?.createdAt) || '—'}</td>
