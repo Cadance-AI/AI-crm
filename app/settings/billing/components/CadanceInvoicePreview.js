@@ -12,6 +12,8 @@ export default function CadanceInvoicePreview({
   preview: previewOverride = null,
   trial = false,
   catalog = null,
+  overageSegments = null,
+  cardCheckout = false,
 }) {
   const corePrice = catalog?.core?.pricePerLocation ?? CORE.pricePerLocation
   const kiraPrice = catalog?.kira?.pricePerLocation ?? KIRA.pricePerLocation
@@ -21,6 +23,7 @@ export default function CadanceInvoicePreview({
     kiraEnabled,
     outboundSmsUsed,
     catalog,
+    overageSegments,
   })
   const showKira = previewOverride ? previewOverride.kiraLocations > 0 : kiraEnabled
 
@@ -69,7 +72,9 @@ export default function CadanceInvoicePreview({
         {callMinutesUsed != null
           ? ` Connected call minutes this cycle: ${Number(callMinutesUsed).toLocaleString()}.`
           : ' Call-minute counters land here when metering is connected.'}{' '}
-        Live checkout is off — this is a preview only.
+        {cardCheckout
+          ? 'This is a preview. Pay issued invoices from the list below.'
+          : 'Live checkout is off — this is a preview only.'}
       </p>
     </section>
   )

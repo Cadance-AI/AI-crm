@@ -52,9 +52,11 @@ function SubscriptionFigure({ overview }) {
   )
 }
 
-function PaymentFigure({ overview }) {
+function PaymentFigure({ overview, cardCheckout }) {
   const { trial, nextPayment, sms } = overview
-  const card = { label: 'Card on file', value: 'None, checkout is off' }
+  const card = cardCheckout
+    ? { label: 'Card payment', value: 'Pay per invoice' }
+    : { label: 'Card on file', value: 'None, checkout is off' }
   if (trial) {
     return (
       <Figure
@@ -176,6 +178,7 @@ export default function BillingOverview({
   usageError,
   familyPayments,
   onNavigate,
+  cardCheckout = false,
 }) {
   const { locations, sms, calls, trial } = overview
 
@@ -210,7 +213,7 @@ export default function BillingOverview({
             <button
               type="button"
               disabled
-              title="Live Cadance checkout is off in V1"
+              title={cardCheckout ? 'Plan changes are handled by the Cadance team' : 'Live Cadance checkout is off in V1'}
               className="h-9 rounded-full bg-primary px-4 text-sm font-semibold text-primary-foreground"
             >
               Talk to Sales
@@ -225,7 +228,7 @@ export default function BillingOverview({
         ) : (
           <div className="mt-6 grid grid-cols-1 gap-8 lg:grid-cols-3">
             <SubscriptionFigure overview={overview} />
-            <PaymentFigure overview={overview} />
+            <PaymentFigure overview={overview} cardCheckout={cardCheckout} />
             <DateFigure overview={overview} subscription={subscription} usage={usage} />
           </div>
         )}

@@ -116,7 +116,7 @@ describe('UsageByLocation', () => {
     const midtown = screen.getByText('midtown').closest('tr')
     expect(within(midtown).getByText('10')).toBeTruthy()
     expect(screen.getByText('Unassigned')).toBeTruthy()
-    const total = screen.getAllByText('Organisation total').find((node) => node.closest('tfoot')).closest('tr')
+    const total = screen.getAllByText('Studio total').find((node) => node.closest('tfoot')).closest('tr')
     expect(within(total).getByText('15')).toBeTruthy()
     expect(within(total).getByText('4.5')).toBeTruthy()
   })

@@ -76,6 +76,7 @@ export function buildCadanceInvoicePreview({
   kiraEnabled = false,
   outboundSmsUsed = 0,
   catalog = null,
+  overageSegments = null,
 } = {}) {
   const locations = Math.max(0, Number(locationCount) || 0)
   const smsUsed = Math.max(0, Number(outboundSmsUsed) || 0)
@@ -85,7 +86,8 @@ export function buildCadanceInvoicePreview({
   const perLocationAllowance = outboundSmsAllowance({ kiraEnabled, catalog })
   // Spec example is per location; N locations get N × the cycle allowance.
   const totalAllowance = perLocationAllowance * Math.max(locations, 1)
-  const overage = Math.max(0, smsUsed - totalAllowance)
+  // The backend counts overage per studio, so its figure wins when it is available.
+  const overage = overageSegments != null ? Math.max(0, Number(overageSegments) || 0) : Math.max(0, smsUsed - totalAllowance)
   const overageAmount = Number((overage * smsRate).toFixed(2))
 
   const lines = [

@@ -40,6 +40,7 @@ export default function PlansTab({
   error = '',
   catalog = null,
   subscription = null,
+  cardCheckout = false,
 }) {
   const locations = Math.max(1, Number(locationCount) || 1)
   const coreCount = coreLocations == null ? locations : coreLocations
@@ -57,7 +58,7 @@ export default function PlansTab({
         </p>
         {loading ? <Bone className="mt-3 h-5 w-96 max-w-full" /> : <p className="mt-3 text-sm text-[#33475b]">
           Priced for <span className="font-semibold">{locations}</span> location{locations === 1 ? '' : 's'} in this billing view.
-          Live card checkout is off — Talk to Sales for plan changes.
+          {' '}{cardCheckout ? 'Talk to Sales for plan changes.' : 'Live card checkout is off — Talk to Sales for plan changes.'}
           {subscription?.discountType === 'percentage' && Number(subscription.discountValue) > 0
             ? ` This organisation has a ${Number(subscription.discountValue)}% discount on Core and Kira.`
             : subscription?.discountType === 'fixed' && Number(subscription.discountValue) > 0

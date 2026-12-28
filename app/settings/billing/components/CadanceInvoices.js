@@ -60,10 +60,17 @@ export async function downloadInvoicePdf(invoice, { fetchImpl = fetch, baseUrl =
   URL.revokeObjectURL(url)
 }
 
+function amountDue(invoice) {
+  return Number(invoice.amountDue ?? invoice.total ?? 0)
+}
+
 function paymentLabel(invoice) {
   if (invoice.paymentStatus === 'paid') return 'Paid'
-  if (invoice.paymentStatus === 'failed') return 'Failed'
   if (invoice.paymentStatus === 'not_applicable') return '—'
+  if (Number(invoice.total) > 0 && amountDue(invoice) <= 0) return 'Credited'
+  if (invoice.paymentBlocked === 'expired') return 'Expired'
+  if (invoice.paymentBlocked === 'unavailable') return 'Unavailable'
+  if (invoice.paymentStatus === 'failed') return 'Failed'
   return 'Unpaid'
 }
 
@@ -72,7 +79,8 @@ function canPay(invoice, cardCheckout) {
     cardCheckout &&
     invoice.paymentStatus !== 'paid' &&
     invoice.paymentStatus !== 'not_applicable' &&
-    Number(invoice.total) >= 0.5,
+    !invoice.paymentBlocked &&
+    amountDue(invoice) >= 0.5,
   )
 }
 
@@ -183,10 +191,12 @@ export default function CadanceInvoices({ cardCheckout = false, onPaid }) {
         title={pendingPay ? `Pay ${pendingPay.invoiceNumber}?` : 'Pay invoice?'}
         description={
           pendingPay
-            ? `Sandbox card checkout will charge ${formatMoney(pendingPay.total, { cents: true })} for this Cadance invoice.`
+            ? `Sandbox card checkout will charge ${formatMoney(amountDue(pendingPay), { cents: true })} for this Cadance invoice.`
             : ''
         }
-        warnings={['Credits are added only after payment succeeds. Cancelling checkout leaves the invoice unpaid.']}
+        warnings={[pendingPay?.type === 'credit_purchase'
+          ? 'Credits are added only after payment succeeds. Cancelling checkout leaves the invoice unpaid.'
+          : 'Cancelling checkout leaves the invoice unpaid.']}
         confirmLabel="Continue to payment"
         busyLabel="Opening checkout…"
         busy={paying}
@@ -245,6 +255,9 @@ function InvoiceRows({ invoice, expanded, onToggle, onDownload, downloading, car
         <td className="px-3 py-2.5 text-[#33475b]">{formatMoney(invoice.tax || 0, { cents: true })}</td>
         <td className={`px-3 py-2.5 text-right font-medium ${invoice.total < 0 ? 'text-emerald-700' : 'text-[#33475b]'}`}>
           {formatMoney(invoice.total, { cents: true })}
+          {invoice.paymentStatus !== 'paid' && amountDue(invoice) > 0 && amountDue(invoice) < Number(invoice.total) ? (
+            <span className="block text-xs font-normal text-[#516f90]">Due {formatMoney(amountDue(invoice), { cents: true })}</span>
+          ) : null}
         </td>
         <td className="px-3 py-2.5 text-[#33475b]">
           <span>{paymentLabel(invoice)}</span>

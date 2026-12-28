@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import MainLayout from '@/components/layout/MainLayout'
-import { getCurrentUser, getEffectiveBranch } from '@/lib/auth'
+import { getCurrentUser, getEffectiveBranch, isAuthenticated } from '@/lib/auth'
 import api from '@/lib/api'
 import AccountBillingShell from './components/AccountBillingShell'
 import UsageMeter from './components/UsageMeter'
@@ -79,6 +79,7 @@ export default function BillingPage() {
   }, [])
 
   useEffect(() => {
+    if (!isAuthenticated()) return
     const user = getCurrentUser()
     setAccount({
       name: user?.organisationID?.name || user?.organisationName || user?.name || 'Studio',
@@ -150,6 +151,8 @@ export default function BillingPage() {
   }, [])
 
   useEffect(() => {
+    // Signed out: MainLayout keeps this link and login brings the user back to it.
+    if (!isAuthenticated()) return
     const params = new URLSearchParams(window.location.search)
     const checkout = params.get('checkout')
     const sessionId = params.get('session_id')
@@ -178,19 +181,27 @@ export default function BillingPage() {
         const quantity = Number(credit?.quantity || 0)
         const unit = credit?.kind === 'minutes' ? 'call minutes' : 'SMS credits'
         const invoice = res.data?.invoiceNumber ? ` Invoice ${res.data.invoiceNumber} is paid.` : ''
-        setCheckoutNotice({
-          tone: 'success',
-          title: 'Payment received',
-          detail: credit && quantity > 0
-            ? `${quantity.toLocaleString()} ${unit} were added to this studio.${invoice}`
-            : `The Cadance invoice is paid.${invoice}`,
-        })
+        setCheckoutNotice(res.data?.duplicateRefunded
+          ? {
+              tone: 'warning',
+              title: 'Duplicate payment refunded',
+              detail: `This invoice was already paid, so the second payment was refunded.${invoice}`,
+            }
+          : {
+              tone: 'success',
+              title: 'Payment received',
+              detail: credit && quantity > 0
+                ? `${quantity.toLocaleString()} ${unit} were added to this studio.${invoice}`
+                : `The Cadance invoice is paid.${invoice}`,
+            })
         setActive('transactions')
-        const [creditRes, invoiceRes] = await Promise.all([
+        const [creditRes, invoiceRes, usageRes] = await Promise.all([
           api.get('/api/organisation/cadance-credits'),
           api.get('/api/organisation/cadance-invoices?limit=100'),
+          api.get('/api/organisation/cadance-usage'),
         ])
         if (creditRes.success) setCredits(creditRes.data)
+        if (usageRes.success) setUsage(usageRes.data)
         if (invoiceRes.success) {
           const rows = Array.isArray(invoiceRes.data?.invoices) ? invoiceRes.data.invoices : []
           setInvoices({
@@ -222,6 +233,8 @@ export default function BillingPage() {
   const scopedLocation = billingScope?.type === 'location' ? String(billingScope.locationID || '') : ''
   const activeCreditLocation = scopedLocation || creditLocation
   const creditStudio = studioChoices.find((row) => String(row.locationID) === String(activeCreditLocation))
+  const cardCheckout = Boolean(credits?.payment?.cardCheckout)
+  const overageSegments = usage?.organisation?.overageSegments ?? null
   const reloadUsage = async () => {
     const [usageRes, creditRes] = await Promise.all([
       api.get('/api/organisation/cadance-usage'),
@@ -241,6 +254,7 @@ export default function BillingPage() {
         kiraEnabled,
         outboundSmsUsed: outboundSmsUsed ?? 0,
         catalog: billingCatalog,
+        overageSegments,
       })
       const mixed = cadanceStatus !== 'trial' && locationTerms.some(
         (term) => term.subscriptionOverride && term.subscriptionOverride !== 'inherit',
@@ -275,7 +289,7 @@ export default function BillingPage() {
         mixed: true,
       }
     },
-    [locationCount, kiraEnabled, outboundSmsUsed, locationTerms, cadanceStatus, billingCatalog],
+    [locationCount, kiraEnabled, outboundSmsUsed, locationTerms, cadanceStatus, billingCatalog, overageSegments],
   )
 
   const overview = useMemo(
@@ -331,6 +345,7 @@ export default function BillingPage() {
               )
             }
             onNavigate={setActive}
+            cardCheckout={cardCheckout}
           />
         )}
 
@@ -346,6 +361,7 @@ export default function BillingPage() {
             error={billingError}
             catalog={billingCatalog}
             subscription={billingSubscription}
+            cardCheckout={cardCheckout}
           />
         )}
 
@@ -462,8 +478,10 @@ export default function BillingPage() {
               callMinutesUsed={callMinutesUsed}
               trial={overview.trial}
               catalog={billingCatalog}
+              overageSegments={overageSegments}
+              cardCheckout={cardCheckout}
             />}
-            <CadanceInvoices cardCheckout={Boolean(credits?.payment?.cardCheckout)} onPaid={reloadUsage} />
+            <CadanceInvoices cardCheckout={cardCheckout} onPaid={reloadUsage} />
             <InvoicesTab payments={payments} loading={loadingBilling} />
           </div>
         )}

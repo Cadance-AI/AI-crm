@@ -1,13 +1,19 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import api from '@/lib/api'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { CREDIT_PURCHASE_MAX, CREDIT_PURCHASE_MIN, creditQuote, formatMoney } from './billingData'
 
 export default function CreditPurchase({ kind, account, locationID, locations = [], onLocationChange, onPurchased }) {
-  const studio = (account?.locations || locations).find((row) => String(row.locationID) === String(locationID || ''))
-  const bucket = kind === 'minutes' ? account?.calls : account?.sms
+  const meter = kind === 'minutes' ? 'calls' : 'sms'
+  const bucket = account?.[meter]
+  const allStudios = account?.locations || locations
+  const choices = allStudios.filter((row) => row.subscribed !== false && row[meter]?.canBuy !== false)
+  const viewed = allStudios.find((row) => String(row.locationID) === String(locationID || ''))
+  const studio = choices.find((row) => String(row.locationID) === String(locationID || '')) ||
+    (!locationID && choices.length === 1 ? choices[0] : null)
+  const targetID = studio ? String(studio.locationID) : ''
   const [amount, setAmount] = useState('10')
   const [confirm, setConfirm] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -17,15 +23,30 @@ export default function CreditPurchase({ kind, account, locationID, locations = 
   const maximum = Number(account?.prices?.maximum ?? CREDIT_PURCHASE_MAX)
   const quote = useMemo(() => creditQuote(kind, amount, account?.prices || {}), [kind, amount, account?.prices])
   const label = kind === 'minutes' ? 'call minutes' : 'SMS segments'
-  const choices = account?.locations || locations
   const cardCheckout = Boolean(account?.payment?.cardCheckout)
 
-  if (!bucket?.canBuy) return null
+  useEffect(() => {
+    setError('')
+    setDone('')
+  }, [locationID])
+
+  const unsubscribed = viewed?.subscribed === false && account?.private
+  if (!bucket?.canBuy || !choices.length) {
+    if (!unsubscribed) return null
+    return (
+      <section className="rounded-lg border border-[#e5e8eb] bg-white p-5 shadow-sm">
+        <h2 className="text-lg font-semibold text-[#33475b]">Buy more {label}</h2>
+        <p className="mt-1 text-sm text-[#516f90]">
+          {viewed.name || 'This studio'} has no active subscription. Credits can be bought only for a studio with an active subscription.
+        </p>
+      </section>
+    )
+  }
 
   const requestPurchase = () => {
     setError('')
     setDone('')
-    if (!locationID) {
+    if (!targetID) {
       setError('Choose the studio these credits belong to.')
       return
     }
@@ -47,13 +68,18 @@ export default function CreditPurchase({ kind, account, locationID, locations = 
       <p className="mt-1 text-sm text-[#516f90]">
         Add {label} for one studio before or after its limit is reached. These credits stay with that studio and expire when the cycle ends.
       </p>
+      {unsubscribed ? (
+        <p className="mt-3 rounded-md bg-[#f5f8fa] px-3 py-2 text-sm text-[#33475b]">
+          {viewed.name || 'This studio'} has no active subscription, so credits cannot be bought for it. Choose a subscribed studio instead.
+        </p>
+      ) : null}
       <div className="mt-4 flex flex-wrap items-end gap-3">
-        {choices.length > 1 ? (
+        {choices.length > 1 || (!studio && onLocationChange) ? (
           <label className="text-sm text-[#33475b]">
             Studio
             <select
               aria-label="Buy credits for studio"
-              value={locationID || ''}
+              value={targetID}
               onChange={(event) => onLocationChange?.(event.target.value)}
               className="mt-1 block rounded-md border border-[#cbd6e2] bg-white px-3 py-2 text-sm"
             >
@@ -128,7 +154,7 @@ export default function CreditPurchase({ kind, account, locationID, locations = 
             kind,
             amount: Number(amount),
             requestID: crypto.randomUUID(),
-            locationID,
+            locationID: targetID,
           })
           if (!res.success) {
             setBusy(false)

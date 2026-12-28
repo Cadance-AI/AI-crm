@@ -4,6 +4,7 @@ import { Suspense, useEffect, useState } from 'react'
 import { useRouter, usePathname } from 'next/navigation'
 import { isAuthenticated, refreshSession } from '@/lib/auth'
 import { canAccessRoute, getDefaultRedirect } from '@/lib/permissions'
+import { rememberCheckoutReturn } from '@/lib/checkoutReturn'
 import { Menu } from 'lucide-react'
 import { useToast } from '@/components/ui/toast'
 import { Button } from '@/components/ui/button'
@@ -37,6 +38,7 @@ export default function MainLayout({
 
     if (!authenticated) {
       setAuthorized(false)
+      rememberCheckoutReturn()
       router.push('/auth/login')
       return
     }

@@ -126,6 +126,30 @@ describe('CadanceInvoices', () => {
     expect(within(credit).queryByText('Pay')).toBeNull()
   })
 
+  it('charges only what is due and hides Pay for credited or blocked invoices', async () => {
+    get.mockResolvedValue({
+      success: true,
+      data: {
+        invoices: [
+          { ...invoices[0], paymentStatus: 'unpaid', amountDue: 349 },
+          { ...invoices[1], paymentStatus: 'unpaid', amountDue: 0 },
+          { ...invoices[1], _id: 'inv-4', invoiceNumber: 'CAD-000004', type: 'credit_purchase', paymentStatus: 'unpaid', amountDue: 15, paymentBlocked: 'unavailable' },
+        ],
+      },
+    })
+    render(<CadanceInvoices cardCheckout />)
+    const core = (await screen.findByText('CAD-000001')).closest('tr')
+    expect(within(core).getByText('Due $349.00')).toBeTruthy()
+    const credited = screen.getByText('CAD-000002').closest('tr')
+    expect(within(credited).getByText('Credited')).toBeTruthy()
+    expect(within(credited).queryByText('Pay')).toBeNull()
+    const blocked = screen.getByText('CAD-000004').closest('tr')
+    expect(within(blocked).getByText('Unavailable')).toBeTruthy()
+    expect(within(blocked).queryByText('Pay')).toBeNull()
+    fireEvent.click(within(core).getByText('Pay'))
+    expect(screen.getByText(/will charge \$349\.00/)).toBeTruthy()
+  })
+
   it('shows line items and the tax line when an invoice is opened', async () => {
     get.mockResolvedValue({ success: true, data: { invoices } })
     render(<CadanceInvoices />)
