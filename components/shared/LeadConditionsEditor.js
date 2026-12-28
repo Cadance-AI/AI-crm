@@ -25,6 +25,8 @@ import {
   summarizeCondition,
 } from '@/lib/dynamic-list-normalize'
 import CatalogConditionValueInput from '@/components/shared/CatalogConditionValueInput'
+import { useSessionServiceOptions } from '@/lib/hooks/useSessionServiceOptions'
+import { selectedSessionTypes, sessionServiceDefault } from '@/lib/session-filter'
 
 function LogicPill({ value = 'AND', onChange, className }) {
   return (
@@ -255,7 +257,7 @@ function ConditionRow({
             const field = e.target.value
             if (mutedFields.has(field)) return
             const operator = catalog.getDefaultOperatorForField(field)
-            onChange({ field, operator, value: catalog.emptyValueForOperator(operator) })
+            onChange({ field, operator, value: sessionServiceDefault(field, operator, catalog.emptyValueForOperator(operator)) })
           }}
           className="h-9 rounded-lg border border-border bg-background px-2 text-[12px] outline-none focus:border-[var(--studio-primary)]"
         >
@@ -269,7 +271,7 @@ function ConditionRow({
           value={condition.operator || 'eq'}
           onChange={(e) => {
             const operator = e.target.value
-            onChange({ operator, value: catalog.emptyValueForOperator(operator) })
+            onChange({ operator, value: sessionServiceDefault(condition.field, operator, catalog.emptyValueForOperator(operator)) })
           }}
           className="h-9 rounded-lg border border-border bg-background px-2 text-[12px] outline-none focus:border-[var(--studio-primary)]"
         >
@@ -315,15 +317,17 @@ export default function LeadConditionsEditor({
   addGroupLabel = 'Add filter group',
 }) {
   const catalog = useMemo(() => getCatalog(entityType), [entityType])
+  const rows = useMemo(() => (Array.isArray(groups) ? groups : []), [groups])
+  const usesServices =
+    entityType === 'customer' && rows.some((g) => (g?.conditions || []).some((c) => c?.field === 'session.serviceID'))
+  const sessionServices = useSessionServiceOptions(usesServices)
   const context = useMemo(
-    () => ({ leadReasons, locations, forms, teachers, tags, memberships, packages }),
-    [leadReasons, locations, forms, teachers, tags, memberships, packages]
+    () => ({ leadReasons, locations, forms, teachers, tags, memberships, packages, sessionServices }),
+    [leadReasons, locations, forms, teachers, tags, memberships, packages, sessionServices]
   )
   const entityLabel = entityType === 'customer' ? 'customer' : 'lead'
   const [picker, setPicker] = useState(null)
   // picker: { mode: 'new-group' | 'add-filter', groupIndex?: number, step: 'group' | 'field', selectedGroupId?: string }
-
-  const rows = useMemo(() => (Array.isArray(groups) ? groups : []), [groups])
 
   const patchGroups = (next) => {
     if (readOnly) return
@@ -367,7 +371,7 @@ export default function LeadConditionsEditor({
     const condition = createEmptyCondition({
       field: fieldValue,
       operator,
-      value: catalog.emptyValueForOperator(operator),
+      value: sessionServiceDefault(fieldValue, operator, catalog.emptyValueForOperator(operator)),
       groupId: picker.selectedGroupId,
     })
 
@@ -489,6 +493,14 @@ export default function LeadConditionsEditor({
               group.catalogGroupId ||
               'Group'
             const conditions = group.conditions || []
+            const scopeConditions =
+              conditionLogic === 'OR'
+                ? conditions
+                : rows.filter((g) => g.logic !== 'OR' || (g.conditions || []).length === 1).flatMap((g) => g.conditions || [])
+            const groupContext =
+              entityType === 'customer'
+                ? { ...context, sessionTypes: selectedSessionTypes(group.logic === 'OR' ? conditions : scopeConditions) }
+                : context
 
             return (
               <div key={group.id || groupIndex} className="space-y-3">
@@ -540,7 +552,7 @@ export default function LeadConditionsEditor({
                           catalogGroupId={group.catalogGroupId}
                           onChange={(patch) => updateCondition(groupIndex, conditionIndex, patch)}
                           onRemove={() => removeCondition(groupIndex, conditionIndex)}
-                          context={context}
+                          context={groupContext}
                           loadingOptions={loadingOptions}
                           canRemove={!locked && (conditions.length > 1 || rows.length > 1)}
                           catalog={catalog}
