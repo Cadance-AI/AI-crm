@@ -302,9 +302,17 @@ export default function LocationsDialog({ open, onClose, locations = [], onRefre
             : 20,
       }
 
-      const result = editingLocation._id
-        ? await api.put(`/api/location/${editingLocation._id}`, payload)
-        : await api.post('/api/location', payload)
+      const save = (body) =>
+        editingLocation._id
+          ? api.put(`/api/location/${editingLocation._id}`, body)
+          : api.post('/api/location', body)
+
+      let result = await save(payload)
+      // 409: the number belonged to another studio before. Nothing is saved until staff confirm.
+      if (!result.success && result.status === 409) {
+        if (!window.confirm(`${result.error}\n\nUse this number anyway?`)) return
+        result = await save({ ...payload, confirmPhoneReuse: true })
+      }
 
       if (result.success) {
         const saved = result.data
@@ -763,7 +771,8 @@ export default function LocationsDialog({ open, onClose, locations = [], onRefre
               <p className="text-xs text-muted-foreground">
                 Studio phone number for AI calls, SMS, and inbound routing. Use E.164 (e.g. +15551234567).
                 The number must already exist on your Twilio account — saving connects webhooks automatically.
-                Clear the field to disconnect calling for this studio.
+                Clear the field to disconnect calling for this studio. After a change, keep the old number
+                active in Twilio: replies to it still arrive in the same chats, and texts go out from the new number.
               </p>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
