@@ -6,7 +6,7 @@ import { cn } from '@/lib/utils'
 import { ALL_CUSTOMERS_URL } from '@/lib/picker-lists'
 import api from '@/lib/api'
 import { formatDate, formatMoney } from './billingData'
-import LoadingSpinner from '@/components/shared/LoadingSpinner'
+import { Bone, TableSkeleton } from './BillingSkeletons'
 import { toast } from 'sonner'
 import { TIP_METHODS as PAYMENT_METHODS } from '@/lib/paymentMethods'
 
@@ -229,11 +229,11 @@ export default function TipsTab() {
     .reduce((sum, t) => sum + Number(t.amount), 0)
 
   return (
-    <section className="rounded-2xl border border-border bg-card p-4 shadow-sm space-y-4">
+    <section className="rounded-lg border border-[#e5e8eb] bg-white p-5 shadow-sm space-y-4">
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
           <Gift className="h-4 w-4 text-muted-foreground" />
-          <h2 className="text-sm font-semibold text-foreground">Teacher Tips</h2>
+          <h2 className="text-lg font-semibold text-[#33475b]">Teacher tips</h2>
         </div>
         <button
           type="button"
@@ -249,19 +249,17 @@ export default function TipsTab() {
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
         <div className="rounded-xl border border-border bg-background p-3">
           <p className="text-[11px] text-muted-foreground">Total Tips</p>
-          <p className="text-[18px] font-bold text-foreground mt-0.5">{formatMoney(totalTips)}</p>
+          {loading ? <Bone className="mt-1.5 h-5 w-20" /> : <p className="text-[18px] font-bold text-foreground mt-0.5">{formatMoney(totalTips)}</p>}
         </div>
         <div className="rounded-xl border border-border bg-background p-3">
           <p className="text-[11px] text-muted-foreground">Tip Count</p>
-          <p className="text-[18px] font-bold text-foreground mt-0.5">{tips.length}</p>
+          {loading ? <Bone className="mt-1.5 h-5 w-10" /> : <p className="text-[18px] font-bold text-foreground mt-0.5">{tips.length}</p>}
         </div>
       </div>
 
       {/* Table */}
       {loading ? (
-        <div className="flex items-center justify-center py-10">
-          <LoadingSpinner />
-        </div>
+        <TableSkeleton label="Loading tips" />
       ) : tips.length === 0 ? (
         <div className="rounded-xl border border-dashed border-border bg-background p-6 text-sm text-muted-foreground text-center">
           No tips recorded yet. Tips can be added during enrollment or recorded standalone.

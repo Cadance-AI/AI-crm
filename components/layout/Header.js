@@ -181,7 +181,7 @@
 
 import { useState, useEffect, useRef } from "react";
 import { usePathname, useSearchParams, useRouter } from "next/navigation";
-import { Menu, LogOut, Moon, Sun } from "lucide-react";
+import { Menu, LogOut, Moon, Sun, CreditCard } from "lucide-react";
 import { useTheme } from "@/contexts/ThemeContext";
 import { Button } from "@/components/ui/button";
 import BranchSelector from "@/components/shared/BranchSelector";
@@ -193,8 +193,9 @@ import EnrollMenu from "@/components/enrollment/EnrollMenu";
 import { CreateEventPurchaseDialog } from "@/app/settings/setup/components/EventsPurchases";
 import { getCurrentUser, logout } from "@/lib/auth";
 import { getInitials, cn } from "@/lib/utils";
-import { isSuperAdmin, hasPermission } from "@/lib/permissions";
+import { isSuperAdmin, hasPermission, canAccessRoute } from "@/lib/permissions";
 import { useInboxHeader } from "@/contexts/InboxHeaderContext";
+import TrialCountdown from "@/components/trial/TrialCountdown";
 
 const INBOX_FILTERS = [
   { value: "all", label: "Customers", countKey: "customers" },
@@ -479,6 +480,7 @@ export default function Header({
             </div>
 
             <div className="flex items-center gap-2 sm:gap-3 lg:gap-4 xl:gap-6 ml-auto">
+              <TrialCountdown />
               <Button
                 type="button"
                 variant="ghost"
@@ -527,7 +529,7 @@ export default function Header({
                 </div>
               )}
 
-              {/* USER PROFILE – click to open dropdown with Logout */}
+              {/* USER PROFILE – Account & Billing, then Logout */}
               <div className="relative" ref={profileRef}>
                 <button
                   type="button"
@@ -551,21 +553,52 @@ export default function Header({
 
                 {showProfileMenu && (
                   <div
-                    className="absolute right-0 top-full mt-2 w-48 z-50 rounded-lg border border-border bg-popover text-popover-foreground shadow-lg py-1"
+                    className="absolute right-0 top-full mt-2 w-[320px] z-50 rounded-lg border border-border bg-popover text-popover-foreground shadow-lg"
                     role="menu"
                   >
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowProfileMenu(false);
-                        logout();
-                      }}
-                      className="flex w-full items-center gap-2 px-4 py-2.5 text-sm text-foreground hover:bg-muted transition-colors"
-                      role="menuitem"
-                    >
-                      <LogOut className="h-4 w-4 text-muted-foreground" />
-                      Logout
-                    </button>
+                    <div className="flex items-center gap-3 px-4 py-4">
+                      <div className="h-10 w-10 rounded-full bg-brand flex items-center justify-center text-sm font-semibold text-brand-foreground shrink-0">
+                        {user ? getInitials(user.name) : "?"}
+                      </div>
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-semibold text-foreground">{user?.name || "User"}</p>
+                        <p className="truncate text-xs text-muted-foreground">{user?.email || "—"}</p>
+                      </div>
+                    </div>
+                    <div className="border-t border-border px-4 py-3">
+                      <p className="text-xs text-muted-foreground">Account</p>
+                      <p className="truncate text-sm font-medium text-foreground">
+                        {user?.organisationID?.name || user?.organisationName || user?.name || "Studio"}
+                      </p>
+                    </div>
+                    {canAccessRoute("/settings/billing") && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowProfileMenu(false);
+                          router.push("/settings/billing");
+                        }}
+                        className="flex w-full items-center gap-2 border-t border-border px-4 py-3 text-left text-sm text-foreground hover:bg-muted transition-colors"
+                        role="menuitem"
+                      >
+                        <CreditCard className="h-4 w-4 text-muted-foreground" />
+                        Account & Billing
+                      </button>
+                    )}
+                    <div className="flex justify-end border-t border-border px-4 py-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowProfileMenu(false);
+                          logout();
+                        }}
+                        className="inline-flex items-center gap-2 rounded-md px-2 py-1.5 text-sm text-foreground hover:bg-muted transition-colors"
+                        role="menuitem"
+                      >
+                        <LogOut className="h-4 w-4 text-muted-foreground" />
+                        Sign out
+                      </button>
+                    </div>
                   </div>
                 )}
               </div>
