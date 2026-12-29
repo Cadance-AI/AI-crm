@@ -9,9 +9,10 @@ import { getInitials } from '@/lib/utils'
 const TITLES = [
   { match: (p) => p === '/owner', title: 'Overview', subtitle: 'Every studio at a glance' },
   { match: (p) => p.startsWith('/owner/studios'), title: 'Organisations', subtitle: 'Plans, Kira and usage per organisation' },
+  { match: (p) => p.startsWith('/owner/signups'), title: 'Signups', subtitle: 'New trial signups and follow-ups' },
   { match: (p) => p.startsWith('/owner/catalog'), title: 'Catalog', subtitle: 'Edit Core, Kira, included usage, and credit prices' },
   { match: (p) => p.startsWith('/owner/audit'), title: 'Audit', subtitle: 'Who changed catalog prices, plans, discounts, credits, and invoices' },
-  { match: (p) => p.startsWith('/owner/profile'), title: 'Profile', subtitle: 'Your owner account' },
+  { match: (p) => p.startsWith('/owner/profile'), title: 'Profile', subtitle: 'Your owner account and security' },
 ]
 
 function ProfileMenu({ owner, onSignOut }) {
@@ -88,7 +89,7 @@ function ProfileMenu({ owner, onSignOut }) {
             className="flex items-center gap-2 border-t border-border px-4 py-3 text-sm text-foreground transition-colors hover:bg-muted"
           >
             <UserRound className="h-4 w-4 text-muted-foreground" />
-            Profile &amp; password
+            Profile &amp; security
           </Link>
           <div className="flex justify-end border-t border-border px-4 py-2">
             <button

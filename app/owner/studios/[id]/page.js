@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useParams } from 'next/navigation'
+import { OrganisationSignupCard } from '../../components/SignupDetails'
 import {
   ArrowLeft,
   Building2,
@@ -300,7 +301,9 @@ export default function OwnerStudioDetailPage() {
           <DetailItem
             icon={MessageSquare}
             label="SMS used / allowance"
-            value={smsUsed == null ? `— / ${smsAllowance}` : `${smsUsed} / ${smsAllowance}`}
+            value={studio.subscription?.status === 'trial' && studio.subscription?.trialMode === 'demo'
+              ? 'Locked during trial'
+              : smsUsed == null ? `— / ${smsAllowance}` : `${smsUsed} / ${smsAllowance}`}
             info="Outbound SMS used versus the included allowance for this cycle. Blank used means usage has not been entered yet."
           />
           <DetailItem
@@ -335,6 +338,8 @@ export default function OwnerStudioDetailPage() {
           </div>
         ) : null}
       </section>
+
+      {studio.subscription?.trialMode === 'demo' ? <OrganisationSignupCard organisationID={id} /> : null}
 
       <section className={ownerCardClass}>
         <div className="flex items-center justify-between gap-2">

@@ -41,6 +41,7 @@ function placeLine(studio) {
 }
 
 function smsLabel(studio) {
+  if (studio.subscription?.status === 'trial' && studio.subscription?.trialMode === 'demo') return 'Locked'
   const used = studio.usage ? studio.usage.outboundSmsSegments : studio.subscription?.outboundSmsUsed
   const allowance = studio.usage?.allowance ?? studio.smsAllowance
   if (used == null && allowance == null) return '—'
@@ -115,14 +116,18 @@ function OrganisationStudios({ organisation, onOpen }) {
         <SummaryItem
           icon={MessageSquare}
           label="Outbound SMS"
-          value={`${number(usage.outboundSmsSegments)} / ${number(usage.allowance)}`}
+          value={subscription.status === 'trial' && subscription.trialMode === 'demo'
+            ? 'Locked during trial'
+            : `${number(usage.outboundSmsSegments)} / ${number(usage.allowance)}`}
           detail={`Inbound ${number(usage.inboundSmsSegments)} · Overage ${number(usage.overageSegments)} (${formatMoney(usage.overageAmount || 0, { cents: true })})`}
         />
         <SummaryItem
           icon={PhoneCall}
           label="Calls"
           value={`${number(usage.callCount)} call${Number(usage.callCount) === 1 ? '' : 's'} · ${number(usage.connectedCallMinutes)} min`}
-          detail={`AI call minutes ${number(usage.aiConnectedCallMinutes)}${usage.trialAiCallMinutes != null ? ` of ${usage.trialAiCallMinutes} trial minutes` : ''}`}
+          detail={subscription.status === 'trial' && subscription.trialMode === 'demo'
+            ? 'Demo only. See Signups for Try Kira usage'
+            : `AI call minutes ${number(usage.aiConnectedCallMinutes)}${usage.trialAiCallMinutes != null ? ` of ${usage.trialAiCallMinutes} trial minutes` : ''}`}
         />
         <SummaryItem
           icon={Receipt}

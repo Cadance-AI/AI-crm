@@ -12,16 +12,21 @@ export default function OwnerLoginPage() {
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
+  const [expired, setExpired] = useState(false)
 
   useEffect(() => {
     if (isOwnerSignedIn()) router.replace('/owner')
+    setExpired(new URLSearchParams(window.location.search).get('expired') === '1')
   }, [router])
 
   const onSubmit = async (e) => {
     e.preventDefault()
+    if (loading) return
     setError('')
+    setExpired(false)
     setLoading(true)
     const res = await ownerApi.post('/api/owner/login', { email, password })
+      .catch(() => ({ success: false, error: 'Could not reach Cadance. Check your connection and try again.' }))
     setLoading(false)
     if (!res.success) {
       setError(res.error || 'Sign-in failed')
@@ -71,6 +76,12 @@ export default function OwnerLoginPage() {
           <p className="mt-2 text-sm leading-6 text-muted-foreground">
             This login is only for Cadance operators. Studio staff stay on the CRM sign-in.
           </p>
+
+          {expired ? (
+            <p className="mt-6 rounded-xl border border-border bg-muted px-3 py-2 text-sm text-foreground" role="status">
+              Your session has ended. Please sign in again.
+            </p>
+          ) : null}
 
           <label className="mt-8 block text-sm font-medium text-foreground">
             Email

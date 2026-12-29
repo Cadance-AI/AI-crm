@@ -22,11 +22,15 @@ import CheckoutNotice from './components/CheckoutNotice'
 import PaymentMethods, { cardLabel } from './components/PaymentMethods'
 import { Bone, CardSkeleton, MeterSkeleton } from './components/BillingSkeletons'
 import { BouncedCheckFeeSettings } from './components/OverviewTab'
+import TrialBillingPanel from '@/components/trial/TrialBillingPanel'
+import { useTrial } from '@/lib/hooks/useTrial'
 import {
   buildCadanceInvoicePreview,
   formatMoney,
   outboundSmsAllowance,
 } from './components/billingData'
+
+const DEMO_TRIAL_TABS = ['overview', 'plans', 'locations', 'sms', 'call-minutes']
 
 function countFrom(payload) {
   if (Array.isArray(payload)) return payload.length
@@ -72,6 +76,7 @@ export default function BillingPage() {
   const [checkoutNotice, setCheckoutNotice] = useState(null)
   const [paymentMethods, setPaymentMethods] = useState({ data: null, loading: true, error: '' })
   const router = useRouter()
+  const trialSession = useTrial()
 
   const loadPaymentMethods = async () => {
     const res = await api.get('/api/organisation/cadance-payment-methods')
@@ -356,11 +361,15 @@ export default function BillingPage() {
     .filter((cp) => cp.paymentStatus !== 'paid')
     .reduce((sum, cp) => sum + Math.max(0, (cp.totalPaid ?? 0) - (cp.amountCollected ?? 0)), 0)
 
+  const demoTrial = (billingSubscription.trialMode === 'demo' && cadanceStatus === 'trial') || (loadingBilling && trialSession.onTrial)
+  const tab = demoTrial && DEMO_TRIAL_TABS.includes(active) ? 'demo-trial' : active
+
   return (
     <MainLayout title="Account & Billing" subtitle="Cadance Core, Kira, usage, and family payments">
       <AccountBillingShell active={active} onChange={setActive}>
         <CheckoutNotice notice={checkoutNotice} onDismiss={() => setCheckoutNotice(null)} />
-        {active === 'overview' && (
+        {tab === 'demo-trial' && <TrialBillingPanel />}
+        {tab === 'overview' && (
           <BillingOverview
             account={account}
             overview={overview}
@@ -392,7 +401,7 @@ export default function BillingPage() {
           />
         )}
 
-        {active === 'plans' && (
+        {tab === 'plans' && (
           <PlansTab
             kiraEnabled={kiraEnabled}
             locationCount={locationCount}
@@ -408,7 +417,7 @@ export default function BillingPage() {
           />
         )}
 
-        {active === 'locations' && (
+        {tab === 'locations' && (
           <LocationBillingList
             terms={locationTerms}
             subscription={billingSubscription}
@@ -419,7 +428,7 @@ export default function BillingPage() {
             overview={overview}
           />
         )}
-        {active === 'sms' && (
+        {tab === 'sms' && (
           <div className="space-y-4">
             {!overview.trial && studioChoices.length > 1 ? (
               <label className="block text-sm text-[#33475b]">
@@ -463,7 +472,7 @@ export default function BillingPage() {
             <UsageByLocation usage={usage} mode="sms" loading={usageLoading} error={usageError} />
           </div>
         )}
-        {active === 'call-minutes' && (
+        {tab === 'call-minutes' && (
           <div className="space-y-4">
             {!overview.trial && studioChoices.length > 1 ? (
               <label className="block text-sm text-[#33475b]">
@@ -513,7 +522,7 @@ export default function BillingPage() {
 
         {active === 'transactions' && (
           <div className="space-y-4">
-            {loadingBilling ? <CardSkeleton label="Loading invoice preview" className="h-56" /> : <CadanceInvoicePreview
+            {loadingBilling ? <CardSkeleton label="Loading invoice preview" className="h-56" /> : demoTrial ? null : <CadanceInvoicePreview
               preview={invoicePreview.mixed ? invoicePreview : null}
               locationCount={locationCount}
               kiraEnabled={kiraEnabled}

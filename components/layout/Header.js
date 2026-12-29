@@ -195,6 +195,7 @@ import { getCurrentUser, logout } from "@/lib/auth";
 import { getInitials, cn } from "@/lib/utils";
 import { isSuperAdmin, hasPermission, canAccessRoute } from "@/lib/permissions";
 import { useInboxHeader } from "@/contexts/InboxHeaderContext";
+import TrialCountdown from "@/components/trial/TrialCountdown";
 
 const INBOX_FILTERS = [
   { value: "all", label: "Customers", countKey: "customers" },
@@ -479,6 +480,7 @@ export default function Header({
             </div>
 
             <div className="flex items-center gap-2 sm:gap-3 lg:gap-4 xl:gap-6 ml-auto">
+              <TrialCountdown />
               <Button
                 type="button"
                 variant="ghost"
