@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
 import LocationSelector from "@/components/shared/LocationSelector";
 import PaymentMethodPicker from "@/components/payments/PaymentMethodPicker";
+import { resolvePaymentMethod } from "@/components/payments/useDefaultPaymentMethod";
 import CheckNumberField from "@/components/payments/CheckNumberField";
 import SavedCardField from "@/components/payments/SavedCardField";
 import { SendLinkChannelPicker } from "@/components/payments/SendPaymentLinkMenu";
@@ -36,7 +37,8 @@ const emptyForm = () => ({
   recipientName: "",
   message: "",
   delivery: "email",
-  method: "terminal",
+  // null until staff pick one; payMethod supplies the default.
+  method: null,
   checkNumber: "",
   readerID: "",
   // Wallet / saved card: the customer on file who is paying.
@@ -234,19 +236,20 @@ export default function SellGiftCertificateSheet({ open, onClose, onSold }) {
   // Nothing to pick until the studio is known: each studio has its own services and prices.
   // The studio's Stripe card readers, for an in-person payment.
   useEffect(() => {
-    if (!open || form.method !== "terminal" || !form.locationID) return undefined;
-    let stale = false;
     setReaders(null);
+    setForm((f) => (f.readerID ? { ...f, readerID: "" } : f));
+    if (!open || !form.locationID) return undefined;
+    let stale = false;
     api.get(`/api/payments/stripe/readers?locationID=${encodeURIComponent(form.locationID)}`).then((res) => {
       if (stale) return;
-      const list = res.success && Array.isArray(res.data) ? res.data : [];
+      const list = res?.success && Array.isArray(res.data) ? res.data : [];
       setReaders(list);
       setForm((f) => ({ ...f, readerID: list.length === 1 ? list[0]._id : "" }));
     });
     return () => {
       stale = true;
     };
-  }, [open, form.method, form.locationID]);
+  }, [open, form.locationID]);
 
   // Every charged method goes through this studio's Stripe account, and nothing else.
   const stripe = useStripeConnection(form.locationID || undefined);
@@ -261,23 +264,23 @@ export default function SellGiftCertificateSheet({ open, onClose, onSold }) {
       ),
     [stripeReady, stripeLoading],
   );
-  // Do not auto-switch Terminal → Cash while Stripe status loads. The old
-  // fallback raced a stale "disconnected" (from an empty location) and left
-  // staff on Cash even after Stripe was ready. Terminal stays selected; Stripe
-  // methods are greyed until connected, and submit already refuses a charge.
+  // Derived on every render, so a stale "disconnected" while Stripe loads cannot
+  // leave the form stuck on Cash once this studio's reader is known.
+  const terminalAvailable = !form.locationID ? false : readers === null ? null : readers.length > 0;
+  const payMethod = resolvePaymentMethod(form.method, terminalAvailable, methods);
 
   // The paying customer's wallet, for a wallet sale.
   const [walletBalance, setWalletBalance] = useState(null);
   const payerID = form.payer?._id;
   useEffect(() => {
     setWalletBalance(null);
-    if (form.method !== "wallet" || !payerID) return undefined;
+    if (payMethod !== "wallet" || !payerID) return undefined;
     let stale = false;
     fetchWalletBalance(payerID).then((balance) => !stale && setWalletBalance(balance));
     return () => {
       stale = true;
     };
-  }, [form.method, payerID]);
+  }, [payMethod, payerID]);
   const setSavedCard = useCallback((savedCardID) => set({ savedCardID }), []);
 
   // Where a card sale lands once Stripe has answered.
@@ -344,19 +347,19 @@ export default function SellGiftCertificateSheet({ open, onClose, onSold }) {
     if (form.delivery === "email" && !/^\S+@\S+\.\S+$/.test(form.purchaserEmail.trim())) {
       return setError("Enter the purchaser's email, or choose Print.");
     }
-    if (isStripeMethod(form.method) && !stripeReady) return setError("This studio isn't connected to Stripe. Connect it in Settings → Integrations, or record it as cash or cheque.");
-    if (form.method === "terminal" && !form.readerID) return setError("Choose the card reader.");
-    if (needsPayer(form.method) && !form.payer) return setError("Choose the customer who is paying.");
-    if (form.method === "saved_card" && !form.savedCardID) return setError("Choose which saved card to charge.");
-    if (form.method === "wallet" && walletBalance != null && walletBalance < total) {
+    if (isStripeMethod(payMethod) && !stripeReady) return setError("This studio isn't connected to Stripe. Connect it in Settings → Integrations, or record it as cash or cheque.");
+    if (payMethod === "terminal" && !form.readerID) return setError("Choose the card reader.");
+    if (needsPayer(payMethod) && !form.payer) return setError("Choose the customer who is paying.");
+    if (payMethod === "saved_card" && !form.savedCardID) return setError("Choose which saved card to charge.");
+    if (payMethod === "wallet" && walletBalance != null && walletBalance < total) {
       return setError(`The wallet has ${money(walletBalance)}, short of the ${money(total)} gift.`);
     }
-    if (form.method === "link") {
+    if (payMethod === "link") {
       if (form.channel !== "sms" && !/^\S+@\S+\.\S+$/.test(form.purchaserEmail.trim())) return setError("Enter the purchaser's email to email the payment link.");
       if (form.channel !== "email" && !form.purchaserPhone.trim()) return setError("Enter the purchaser's phone number to text the payment link.");
     }
     // Opened inside the click, or the browser blocks it as a popup.
-    const checkoutTab = form.method === "card" || form.method === "ach" ? openCheckoutTab() : null;
+    const checkoutTab = payMethod === "card" || payMethod === "ach" ? openCheckoutTab() : null;
     setSaving(true);
     setError("");
     const res = await api.post("/api/gift-certificate", {
@@ -379,12 +382,12 @@ export default function SellGiftCertificateSheet({ open, onClose, onSold }) {
       message: form.message,
       delivery: form.delivery,
       payment: {
-        method: form.method,
+        method: payMethod,
         checkNumber: form.checkNumber,
-        readerID: form.method === "terminal" ? form.readerID || undefined : undefined,
-        customerID: needsPayer(form.method) ? form.payer?._id : undefined,
-        savedCardID: form.method === "saved_card" ? form.savedCardID : undefined,
-        channel: form.method === "link" ? form.channel : undefined,
+        readerID: payMethod === "terminal" ? form.readerID || undefined : undefined,
+        customerID: needsPayer(payMethod) ? form.payer?._id : undefined,
+        savedCardID: payMethod === "saved_card" ? form.savedCardID : undefined,
+        channel: payMethod === "link" ? form.channel : undefined,
       },
     });
     setSaving(false);
@@ -424,7 +427,7 @@ export default function SellGiftCertificateSheet({ open, onClose, onSold }) {
           <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4">
             <div>
               <span className={labelClass}>Studio</span>
-              <LocationSelector value={form.locationID} onChange={(v) => set({ locationID: v || "", lines: [emptyLine()] })} />
+              <LocationSelector value={form.locationID} onChange={(v) => set({ locationID: v || "", lines: [emptyLine()], savedCardID: "" })} />
             </div>
             <div className="grid grid-cols-2 gap-2">
               {[["services", "Services"], ["amount", "Dollar amount"]].map(([value, label]) => (
@@ -499,7 +502,7 @@ export default function SellGiftCertificateSheet({ open, onClose, onSold }) {
             <div className="grid gap-3 sm:grid-cols-2">
               <label><span className={labelClass}>Purchaser name</span><input className={field} value={form.purchaserName} onChange={(e) => set({ purchaserName: e.target.value })} autoComplete="off" /></label>
               <label><span className={labelClass}>Purchaser email</span><input type="email" className={field} value={form.purchaserEmail} onChange={(e) => set({ purchaserEmail: e.target.value })} autoComplete="off" /></label>
-              {form.method === "link" && form.channel !== "email" && (
+              {payMethod === "link" && form.channel !== "email" && (
                 <label><span className={labelClass}>Purchaser phone</span><input type="tel" className={field} value={form.purchaserPhone} onChange={(e) => set({ purchaserPhone: e.target.value })} autoComplete="off" /></label>
               )}
               <div>
@@ -522,10 +525,10 @@ export default function SellGiftCertificateSheet({ open, onClose, onSold }) {
               <span className={labelClass}>Paid by</span>
               <PaymentMethodPicker
                 methods={methods}
-                value={form.method}
+                value={payMethod}
                 onChange={(method) => set({ method, savedCardID: "" })}
               />
-              {needsPayer(form.method) && (
+              {needsPayer(payMethod) && (
                 <PayerSearch
                   payer={form.payer}
                   onChange={(payer) =>
@@ -539,7 +542,7 @@ export default function SellGiftCertificateSheet({ open, onClose, onSold }) {
                   }
                 />
               )}
-              {form.method === "saved_card" && form.payer && (
+              {payMethod === "saved_card" && form.payer && (
                 <SavedCardField
                   method="saved_card"
                   locationID={form.locationID}
@@ -549,19 +552,19 @@ export default function SellGiftCertificateSheet({ open, onClose, onSold }) {
                   className="mt-2 text-[11px] text-muted-foreground"
                 />
               )}
-              {form.method === "wallet" && form.payer && (
+              {payMethod === "wallet" && form.payer && (
                 <p className={`mt-2 text-[11px] ${walletBalance != null && walletBalance < total ? "text-destructive" : "text-muted-foreground"}`}>
                   {walletBalance == null ? "Loading wallet balance…" : `Wallet balance ${money(walletBalance)}${walletBalance < total ? `, short of the ${money(total)} gift.` : "."}`}
                 </p>
               )}
-              {form.method === "link" && (
+              {payMethod === "link" && (
                 <div className="mt-2 space-y-1">
                   <span className={labelClass}>Send the link by</span>
                   <SendLinkChannelPicker value={form.channel} onChange={(channel) => set({ channel })} />
                 </div>
               )}
-              <CheckNumberField method={form.method} checkNumber={form.checkNumber} onChange={(checkNumber) => set({ checkNumber })} className="mt-2" />
-              {form.method === "terminal" && (
+              <CheckNumberField method={payMethod} checkNumber={form.checkNumber} onChange={(checkNumber) => set({ checkNumber })} className="mt-2" />
+              {payMethod === "terminal" && (
                 readers === null ? (
                   <p className="mt-2 text-[11px] text-muted-foreground">Loading card readers…</p>
                 ) : readers.length ? (
@@ -574,13 +577,13 @@ export default function SellGiftCertificateSheet({ open, onClose, onSold }) {
                 )
               )}
               <p className="mt-1.5 text-[11px] text-muted-foreground">
-                {form.method === "link"
+                {payMethod === "link"
                   ? "The purchaser pays by card or bank account on a Stripe page. The certificate is created once they pay."
-                  : form.method === "ach"
+                  : payMethod === "ach"
                     ? "Paid from a US bank account on a Stripe page. Bank payments can take a few business days to clear; the certificate is created once they do."
-                    : form.method === "wallet"
+                    : payMethod === "wallet"
                       ? "Taken from this customer's wallet credit."
-                      : isStripeMethod(form.method)
+                      : isStripeMethod(payMethod)
                         ? "Charged through this studio's Stripe account."
                         : "This records money you have already taken."}
               </p>
@@ -638,7 +641,7 @@ export default function SellGiftCertificateSheet({ open, onClose, onSold }) {
                 </Button>
                 <Button type="submit" form="gift-details" disabled={saving} className="flex-1 bg-brand text-brand-foreground hover:bg-brand-dark">
                   {saving && <Loader2 className="h-4 w-4 animate-spin" />}
-                  {submitLabel(form.method, total)}
+                  {submitLabel(payMethod, total)}
                 </Button>
               </>
             )}
