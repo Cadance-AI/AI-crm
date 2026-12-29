@@ -23,6 +23,7 @@ export default function ImportExportCsv({
   onImportRows,
   disabled,
   disabledReason,
+  importHint,
 }) {
   const [open, setOpen] = useState(false)
   const [mode, setMode] = useState(MODES.IMPORT)
@@ -133,6 +134,7 @@ export default function ImportExportCsv({
           title: 'Import complete',
           message: `${successCount} ${entityLower}(s) imported${errorCount ? `, ${errorCount} failed` : ''}`,
         })
+        if (result?.warning) toast.info({ title: 'Import warning', message: result.warning })
         close()
       } else {
         toast.error({
@@ -210,6 +212,7 @@ export default function ImportExportCsv({
                 <label className="block text-sm font-medium mb-2">Format</label>
                 <div className="bg-muted/40 border border-border rounded-lg p-3 text-xs font-mono">
                   <div className="text-muted-foreground">Columns: {headers.join(', ')}</div>
+                  {importHint && <div className="text-muted-foreground mt-2 font-sans">{importHint}</div>}
                 </div>
               </div>
 
