@@ -233,6 +233,7 @@ export default function UsersDialog({ open, onClose, users = [], onRefresh, init
                     onChange={(e) => setEditingUser((p) => ({ ...p, email: e.target.value }))} 
                     placeholder="user@example.com" 
                     type="email" 
+                    autoComplete="off"
                     required 
                   />
                 </div>
@@ -341,11 +342,14 @@ export default function UsersDialog({ open, onClose, users = [], onRefresh, init
               {mode === 'create' && !inviteMode && (
                 <div>
                   <label className="block text-sm font-medium text-foreground mb-1.5">Password *</label>
+                  {/* new-password: otherwise the browser treats this as a login form and fills the
+                      signed-in admin's saved email into the page's search box (#214) */}
                   <Input
                     value={editingUser.password || ''}
                     onChange={(e) => setEditingUser((p) => ({ ...p, password: e.target.value }))}
                     placeholder="Enter password"
                     type="password"
+                    autoComplete="new-password"
                     required
                   />
                 </div>
