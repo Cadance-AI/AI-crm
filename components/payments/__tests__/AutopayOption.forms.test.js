@@ -88,6 +88,9 @@ describe('autopay at the point of sale', () => {
     oneTime.view.unmount()
 
     const { onSubmit } = await open('payment_plan')
+    // Payment method defaults to Terminal (needs a reader); this case is about
+    // autopay, so switch to Cash so Create isn't blocked on a device.
+    fireEvent.click(screen.getByRole('button', { name: 'Cash' }))
     fireEvent.click(autopayBox())
     const submit = screen.getByRole('button', { name: /Create Enrollment/ })
     expect(submit).toBeDisabled()

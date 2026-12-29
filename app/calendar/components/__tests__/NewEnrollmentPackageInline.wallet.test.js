@@ -105,15 +105,24 @@ describe('Create Enrollment: Wallet is a payment method', () => {
 
   it('Terminal for the remainder is blocked until a reader is chosen', async () => {
     walletBalance = 300
-    await openPayment()
-    fireEvent.click(screen.getByRole('button', { name: 'Wallet' }))
     const { default: api } = await import('@/lib/api')
+    const original = api.get.getMockImplementation()
+    // Two readers: nothing is preselected, so staff must choose one.
     api.get.mockImplementation(async (url) => {
-      if (url.startsWith('/api/wallet/')) return { success: true, data: { balance: walletBalance } }
-      return { success: true, data: [] } // no readers paired
+      if (url.startsWith('/api/payments/stripe/readers')) {
+        return { success: true, data: [{ _id: 'reader1', label: 'Front desk' }, { _id: 'reader2', label: 'Studio B' }] }
+      }
+      return original(url)
     })
-    fireEvent.change(screen.getByLabelText('Collect the rest by'), { target: { value: 'terminal' } })
-    expect(screen.getByRole('button', { name: /Create Enrollment/ })).toBeDisabled()
+    try {
+      await openPayment()
+      fireEvent.click(screen.getByRole('button', { name: 'Wallet' }))
+      expect(screen.getByLabelText('Collect the rest by')).toHaveValue('terminal')
+      await screen.findByRole('option', { name: 'Studio B' })
+      expect(screen.getByRole('button', { name: /Create Enrollment/ })).toBeDisabled()
+    } finally {
+      api.get.mockImplementation(original)
+    }
   })
 
   it('a non-wallet sale is unchanged: Cash sends no wallet amount', async () => {

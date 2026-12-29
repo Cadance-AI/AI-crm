@@ -13,6 +13,7 @@ import { PAYMENT_METHODS_WITH_SAVED_CARD, SHARE_LINK_METHOD, SHORTFALL_METHODS, 
 import WalletShortfallField, { walletShortfall } from "@/components/payments/WalletShortfallField";
 import { SendLinkChannelPicker } from "@/components/payments/SendPaymentLinkMenu";
 import TerminalDeviceField, { terminalTipPayload } from "@/components/payments/TerminalDeviceField";
+import { methodWithoutCharge, resolvePaymentMethod, useHasTerminal } from "@/components/payments/useDefaultPaymentMethod";
 import SavedCardField from "@/components/payments/SavedCardField";
 import AutopayOption from "@/components/payments/AutopayOption";
 import CheckNumberField from "@/components/payments/CheckNumberField";
@@ -64,7 +65,8 @@ const BLANK_FORM = {
   services: [],
   billingType: "one_time",
   billing: {
-    method: "cash",
+    // null until staff pick one; resolvePaymentMethod supplies the default.
+    method: null,
     numberOfInstallments: 3,
     frequency: "monthly",
     startDate: "",
@@ -80,7 +82,7 @@ const BLANK_FORM = {
     // Wallet is a payment method: walletAmount is what it pays ("" = all it can), and
     // shortfallMethod collects whatever it does not cover.
     walletAmount: "",
-    shortfallMethod: "cash",
+    shortfallMethod: null,
   },
   tip: {
     enabled: false,
@@ -242,6 +244,7 @@ export default function NewEnrollmentPackageInline({
   // Either processor being ready means a card payment can be taken; the backend
   // routes to whichever this location uses.
   const { ready: cardProcessorReady } = useCardProcessor(locationID);
+  const terminalAvailable = useHasTerminal(locationID);
 
   useEffect(() => {
     api.get("/api/calendar-service?limit=200").then((res) => {
@@ -434,33 +437,32 @@ export default function NewEnrollmentPackageInline({
     return sum + Math.max(0, gross - (Number(s.finalAmount) || 0));
   }, 0);
 
-  const isLink = form.billing.method === SHARE_LINK_METHOD.value;
+  const collectMethodOptions = [...PAYMENT_METHODS_WITH_SAVED_CARD, SHARE_LINK_METHOD];
+  const paymentMethod = resolvePaymentMethod(form.billing.method, terminalAvailable, collectMethodOptions);
+  const isLink = paymentMethod === SHARE_LINK_METHOD.value;
 
   // Wallet sits beside the other methods. It pays what staff set (all it can by default);
   // when it falls short, shortfallMethod collects the rest. Terminal is offered too —
   // this endpoint dispatches to the paired Clover/Stripe reader the same way
   // PaymentDueCard's balance payments do.
   const collectAmt = Number(form.billing.collectAmount || 0);
-  const paysByWallet = form.billing.method === "wallet" && form.billing.collectNow && !isLink;
+  const collectsMoney =
+    form.billingType !== "pay_per_session" && total > 0 && form.billing.collectNow && collectAmt > 0;
+  const paysByWallet = paymentMethod === "wallet" && collectsMoney && !isLink;
   const walletSplit = walletShortfall(walletBalance, collectAmt, form.billing.walletAmount);
   const walletApplied = paysByWallet ? walletSplit.walletApplied : 0;
   const walletRemaining = Math.max(0, collectAmt - walletApplied);
   const walletOver = paysByWallet && walletSplit.over;
-  // The method that actually collects money; the wallet's share goes as walletAmount.
-  const chargeMethod =
-    form.billing.method === "wallet" ? (walletRemaining > 0 ? form.billing.shortfallMethod : "cash") : form.billing.method;
   // The reader can collect what the wallet leaves, but only on a one-time sale: that is the
   // only flow whose backend charges the reader the remainder. A payment plan would drop
   // the wallet's share, so Terminal is not offered there.
   const terminalShortfallAllowed = form.billingType === "one_time";
   const shortfallMethodOptions = terminalShortfallAllowed ? SHORTFALL_METHODS_WITH_TERMINAL : SHORTFALL_METHODS;
-  // Switching to a billing type that cannot use the reader must not leave it silently chosen.
-  useEffect(() => {
-    if (!terminalShortfallAllowed && form.billing.shortfallMethod === "terminal") {
-      setForm((p) => ({ ...p, billing: { ...p.billing, shortfallMethod: "cash" } }));
-    }
-  }, [terminalShortfallAllowed, form.billing.shortfallMethod]);
-  const collectMethodOptions = [...PAYMENT_METHODS_WITH_SAVED_CARD, SHARE_LINK_METHOD];
+  // A billing type that cannot use the reader falls back to Cash, and back again on return.
+  const shortfallMethod = resolvePaymentMethod(form.billing.shortfallMethod, terminalAvailable, shortfallMethodOptions);
+  // The method that actually collects money; the wallet's share goes as walletAmount.
+  const chargeMethod =
+    paymentMethod === "wallet" ? (walletRemaining > 0 ? shortfallMethod : "cash") : paymentMethod;
 
   const chargeableServices = form.services.filter((s) => s.isChargeable !== false);
 
@@ -556,13 +558,14 @@ export default function NewEnrollmentPackageInline({
     chargeMethod === "card" &&
     cardChargeAmount > 0 &&
     !cardProcessorReady;
-  const terminalNotSelected =
-    step === 2 && form.billing.collectNow && chargeMethod === "terminal" && !deviceID;
+  // Only a real charge needs a reader: free, per-session and unpaid sales never reach one.
+  const chargesTerminal = collectsMoney && chargeMethod === "terminal";
+  const terminalNotSelected = step === 2 && chargesTerminal && !deviceID;
   // The reader runs its own tip screen, so a tip typed in here as well would either
   // double up or credit money the customer never chose on the device.
-  const readerCollectsTip = form.billing.collectNow && chargeMethod === "terminal";
+  const readerCollectsTip = chargesTerminal;
   const savedCardNotSelected =
-    step === 2 && form.billing.collectNow && form.billing.method === "saved_card" && !savedCardID;
+    step === 2 && collectsMoney && paymentMethod === "saved_card" && !savedCardID;
 
   // Autopay needs a schedule. Not offered when the first installment goes out as a
   // payment link: the nightly job could charge it while the customer is paying.
@@ -641,12 +644,12 @@ export default function NewEnrollmentPackageInline({
 
   async function handleSubmit() {
     setError("");
-    const sendLink = form.billingType !== "pay_per_session" && form.billing.collectNow && isLink;
-    const collect =
-      !sendLink &&
-      form.billingType !== "pay_per_session" &&
-      form.billing.collectNow &&
-      Number(form.billing.collectAmount) > 0;
+    if (chargesTerminal && !deviceID) {
+      setError("Select a terminal to take this payment.");
+      return;
+    }
+    const sendLink = collectsMoney && isLink;
+    const collect = !sendLink && collectsMoney;
     const payload = {
       ...form,
       // The Service tab asks for neither, so it never sends a stale value left
@@ -655,7 +658,8 @@ export default function NewEnrollmentPackageInline({
       billing: {
         ...form.billing,
         // "link" is not a method the backend records; the creator sends the link instead.
-        method: isLink ? undefined : chargeMethod,
+        method: isLink ? undefined : collect ? chargeMethod : methodWithoutCharge(chargeMethod),
+        shortfallMethod,
         useWallet: walletApplied > 0,
         walletAmount: walletApplied > 0 ? walletApplied : "",
         sendLinkChannel: sendLink ? form.billing.sendLinkChannel : undefined,
@@ -663,7 +667,7 @@ export default function NewEnrollmentPackageInline({
         collectAmount: collect ? Number(form.billing.collectAmount) : 0,
         collectDate: effectiveCollectDate || undefined,
         ...(collect && chargeMethod === "terminal" ? { deviceID, ...terminalTipPayload() } : {}),
-        ...(collect && form.billing.method === "saved_card" ? { savedCardID } : {}),
+        ...(collect && paymentMethod === "saved_card" ? { savedCardID } : {}),
         autopayCardID: autopayAvailable && autopayOn ? autopayCardID : undefined,
         ...(collect && chargeMethod === "cheque" ? { checkNumber } : {}),
       },
@@ -1389,7 +1393,7 @@ export default function NewEnrollmentPackageInline({
                         </p>
                         <PaymentMethodPicker
                           methods={collectMethodOptions}
-                          value={form.billing.method}
+                          value={paymentMethod}
                           onChange={(v) => setForm((p) => ({ ...p, billing: { ...p.billing, method: v } }))}
                         />
                         {isLink ? (
@@ -1404,7 +1408,7 @@ export default function NewEnrollmentPackageInline({
                           </div>
                         ) : (
                           <>
-                            {form.billing.method === "ach" && (
+                            {paymentMethod === "ach" && (
                               <div className="flex items-center justify-between gap-3 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2">
                                 <p className="text-[11px] text-foreground">
                                   Bank transfer redirects off-screen — send a link and let the customer pay from
@@ -1428,19 +1432,19 @@ export default function NewEnrollmentPackageInline({
                               onDeviceChange={setDeviceID}
                             />
                             <SavedCardField
-                              method={form.billing.method}
+                              method={paymentMethod}
                               locationID={locationID}
                               customerID={customerID}
                               cardToken={savedCardID}
                               onCardChange={setSavedCardID}
                             />
                             <WalletShortfallField
-                              method={form.billing.method}
+                              method={paymentMethod}
                               balance={walletBalance}
                               amountDue={collectAmt}
                               walletAmount={form.billing.walletAmount}
                               onWalletAmountChange={(v) => setForm((p) => ({ ...p, billing: { ...p.billing, walletAmount: v } }))}
-                              shortfallMethod={form.billing.shortfallMethod}
+                              shortfallMethod={shortfallMethod}
                               onShortfallMethodChange={(v) => setForm((p) => ({ ...p, billing: { ...p.billing, shortfallMethod: v } }))}
                               methods={shortfallMethodOptions}
                             />
@@ -1510,10 +1514,10 @@ export default function NewEnrollmentPackageInline({
                       </div>
                       <PaymentMethodPicker
                         methods={collectMethodOptions}
-                        value={form.billing.method}
+                        value={paymentMethod}
                         onChange={(v) => setForm((p) => ({ ...p, billing: { ...p.billing, method: v } }))}
                       />
-                      {form.billing.method === "ach" && (
+                      {paymentMethod === "ach" && (
                         <div className="flex items-center justify-between gap-3 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2">
                           <p className="text-[11px] text-foreground">
                             Bank transfer redirects off-screen — send a link and let the customer pay from their
@@ -1553,7 +1557,7 @@ export default function NewEnrollmentPackageInline({
                   )}
                   {form.billing.collectNow && !isLink && (
                     <SavedCardField
-                      method={form.billing.method}
+                      method={paymentMethod}
                       locationID={locationID}
                       customerID={customerID}
                       cardToken={savedCardID}
@@ -1562,12 +1566,12 @@ export default function NewEnrollmentPackageInline({
                   )}
                   {form.billing.collectNow && !isLink && (
                     <WalletShortfallField
-                      method={form.billing.method}
+                      method={paymentMethod}
                       balance={walletBalance}
                       amountDue={collectAmt}
                       walletAmount={form.billing.walletAmount}
                       onWalletAmountChange={(v) => setForm((p) => ({ ...p, billing: { ...p.billing, walletAmount: v } }))}
-                      shortfallMethod={form.billing.shortfallMethod}
+                      shortfallMethod={shortfallMethod}
                       onShortfallMethodChange={(v) => setForm((p) => ({ ...p, billing: { ...p.billing, shortfallMethod: v } }))}
                       methods={shortfallMethodOptions}
                     />
@@ -1606,7 +1610,7 @@ export default function NewEnrollmentPackageInline({
                 onToggle={(next) => {
                   setAutopayOn(next);
                   // Start from the card already picked for today's payment.
-                  if (next && !autopayCardID && form.billing.method === "saved_card") setAutopayCardID(savedCardID);
+                  if (next && !autopayCardID && paymentMethod === "saved_card") setAutopayCardID(savedCardID);
                 }}
                 card={autopayCardID}
                 onCardChange={setAutopayCardID}
