@@ -13,6 +13,7 @@ import { Badge } from '@/components/ui/badge'
 import { Switch } from '@/components/ui/switch'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -69,6 +70,9 @@ export default function UsersPage() {
   const [customLimit, setCustomLimit] = useState('')
   const [showCustomLimit, setShowCustomLimit] = useState(false)
   const [resendingInviteId, setResendingInviteId] = useState(null)
+  // The user whose access is about to be removed, with their upcoming lesson count.
+  const [accessTarget, setAccessTarget] = useState(null)
+  const [savingAccess, setSavingAccess] = useState(false)
   const canWriteUsers = hasPermission('settings', 'users', 'write')
   const canDeleteUsers = hasPermission('settings', 'users', 'delete')
   const toast = useToast()
@@ -112,6 +116,7 @@ export default function UsersPage() {
   }
 
   function visibilityLabel(user) {
+    if (user.status === 'inactive') return 'Access removed'
     const { visible, mixed } = visibilityOf(user)
     if (mixed) return 'Some studios'
     return visible ? 'Visible' : 'Hidden'
@@ -280,6 +285,67 @@ export default function UsersPage() {
     } catch (e) {
       console.error(e)
       toast.error({ title: 'Error', message: 'Unexpected error' })
+    }
+  }
+
+  // Mirrors the server: nobody changes their own access, and only a superadmin
+  // changes a superadmin's.
+  function canChangeAccess(user) {
+    const me = getCurrentUser()
+    if (!canWriteUsers || !me) return false
+    if (String(me._id) === String(user._id || user.id)) return false
+    return user.role !== 'superadmin' || me.role === 'superadmin'
+  }
+
+  async function askRemoveAccess(user) {
+    const userId = user._id || user.id
+    setSelectedUserId(null)
+    setAccessTarget({ user, checking: true })
+    const result = await api.get(`/api/user/${userId}/upcoming-lessons`)
+    // The dialog may have been closed, or reopened for someone else, meanwhile.
+    setAccessTarget((prev) =>
+      prev?.user === user
+        ? { user, checking: false, lessonCount: result.success ? result.data?.count ?? 0 : null }
+        : prev
+    )
+  }
+
+  function accessWarnings() {
+    if (!accessTarget || accessTarget.checking) return []
+    const { user, lessonCount } = accessTarget
+    if (lessonCount === null) {
+      return [`Couldn't check for upcoming lessons. Look for any still booked with ${user.name}.`]
+    }
+    if (!lessonCount) return []
+    return [
+      `${user.name} still has ${lessonCount} upcoming ${lessonCount === 1 ? 'lesson' : 'lessons'}. ` +
+        "They stay booked but may not show in the calendar's day view, so reassign them to another teacher.",
+    ]
+  }
+
+  async function changeAccess(user, status) {
+    setSavingAccess(true)
+    try {
+      const result = await api.put(`/api/user/${user._id || user.id}`, { status })
+      if (!result.success) {
+        toast.error({ title: 'Error', message: result.error || 'Unable to change access' })
+        return
+      }
+      if (status === 'inactive') {
+        toast.success({ title: 'Access removed', message: `${user.name} can no longer sign in.` })
+      } else if (result.data?.status === 'invited') {
+        toast.success({
+          title: 'Access restored',
+          message: `${user.name} never set a password. Resend the invite so they can sign in.`,
+        })
+      } else {
+        toast.success({ title: 'Access restored', message: `${user.name} can sign in again.` })
+      }
+      setAccessTarget(null)
+      setSelectedUserId(null)
+      loadUsers()
+    } finally {
+      setSavingAccess(false)
     }
   }
 
@@ -518,7 +584,9 @@ export default function UsersPage() {
                     <TableCell className="py-3 px-4">
                       <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
                         <Switch
-                          checked={visibilityOf(user).visible}
+                          checked={user.status !== 'inactive' && visibilityOf(user).visible}
+                          disabled={user.status === 'inactive'}
+                          className={user.status === 'inactive' ? 'cursor-not-allowed opacity-50' : ''}
                           onCheckedChange={(checked) => handleToggleShowOnCalendar(user, checked)}
                           aria-label="Show on calendar"
                           title={
@@ -594,6 +662,18 @@ export default function UsersPage() {
                                 }}
                               >
                                 Edit
+                              </DropdownMenuItem>
+                            )}
+                            {canChangeAccess(user) && (
+                              <DropdownMenuItem
+                                disabled={savingAccess}
+                                onClick={() =>
+                                  user.status === 'inactive'
+                                    ? changeAccess(user, 'active')
+                                    : askRemoveAccess(user)
+                                }
+                              >
+                                {user.status === 'inactive' ? 'Restore access' : 'Remove access'}
                               </DropdownMenuItem>
                             )}
                             {canDeleteUsers && (
@@ -740,7 +820,9 @@ export default function UsersPage() {
                     <span className="text-muted-foreground">Show on Calendar:</span>
                     <div className="flex items-center gap-2">
                       <Switch
-                        checked={visibilityOf(selectedUser).visible}
+                        checked={selectedUser.status !== 'inactive' && visibilityOf(selectedUser).visible}
+                        disabled={selectedUser.status === 'inactive'}
+                        className={selectedUser.status === 'inactive' ? 'cursor-not-allowed opacity-50' : ''}
                         onCheckedChange={(checked) => handleToggleShowOnCalendar(selectedUser, checked)}
                         aria-label="Show on calendar"
                       />
@@ -786,6 +868,20 @@ export default function UsersPage() {
                         Edit User
                       </Button>
                     )}
+                    {canChangeAccess(selectedUser) && (
+                      <Button
+                        variant="outline"
+                        className="flex-1"
+                        disabled={savingAccess}
+                        onClick={() =>
+                          selectedUser.status === 'inactive'
+                            ? changeAccess(selectedUser, 'active')
+                            : askRemoveAccess(selectedUser)
+                        }
+                      >
+                        {selectedUser.status === 'inactive' ? 'Restore access' : 'Remove access'}
+                      </Button>
+                    )}
                     {canDeleteUsers && (
                       <Button
                         variant="destructive"
@@ -805,6 +901,19 @@ export default function UsersPage() {
             )}
           </DialogContent>
         </Dialog>
+        <ConfirmDialog
+          open={!!accessTarget}
+          title={`Remove ${accessTarget?.user.name || 'user'}'s access?`}
+          description="They'll be signed out and can't sign back in, at any studio. Their profile, lesson history and reports are kept, and you can restore access later."
+          warnings={accessWarnings()}
+          confirmLabel={
+            accessTarget?.checking ? 'Checking lessons…' : savingAccess ? 'Removing…' : 'Remove access'
+          }
+          tone="destructive"
+          busy={savingAccess || !!accessTarget?.checking}
+          onConfirm={() => changeAccess(accessTarget.user, 'inactive')}
+          onCancel={() => setAccessTarget(null)}
+        />
         <UsersDialog
           open={usersDialogOpen}
           onClose={closeUsersDialog}
