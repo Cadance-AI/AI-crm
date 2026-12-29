@@ -109,7 +109,7 @@ export default function CustomerMembershipsTab({ customerID, locationID }) {
     setCancelling(true)
     try {
       const r = await api.patch(`/api/customer-membership/${cancelTarget._id}/cancel`, { refundOption, refundAmount })
-      if (r.success) { toast.success('Membership cancelled'); setCancelTarget(null); load() }
+      if (r.success) { toast.success(r.message || 'Membership cancelled'); setCancelTarget(null); load() }
       else toast.error('Failed', { description: r.error })
     } finally { setCancelling(false) }
   }
@@ -552,6 +552,7 @@ export default function CustomerMembershipsTab({ customerID, locationID }) {
         title="Cancel Membership"
         itemName={cancelTarget?.membershipName}
         maxRefundable={cancelTarget?.maxRefundable ?? 0}
+        planScope={cancelTarget ? { scope: 'membership', id: cancelTarget._id } : null}
         submitting={cancelling}
         onConfirm={handleCancel}
       />

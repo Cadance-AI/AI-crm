@@ -24,6 +24,8 @@ import {
 import { summarizeCondition } from '@/lib/dynamic-list-normalize'
 import FilterLogicToggle from '@/components/shared/FilterLogicToggle'
 import CatalogConditionValueInput from '@/components/shared/CatalogConditionValueInput'
+import { useSessionServiceOptions } from '@/lib/hooks/useSessionServiceOptions'
+import { selectedSessionTypes, sessionServiceDefault } from '@/lib/session-filter'
 import { REPORT_FILTER_CATALOGS, DASHBOARD_DETAILS_FILTER_CATALOGS } from '@/lib/report-filter-catalogs'
 
 function getCatalogApi(entityType, catalogKey, catalogOverride = null) {
@@ -58,7 +60,7 @@ function createCondition(fieldValue, groupId, catalog) {
     groupId,
     field: fieldValue,
     operator,
-    value: catalog.emptyValueForOperator(operator),
+    value: sessionServiceDefault(fieldValue, operator, catalog.emptyValueForOperator(operator)),
   }
 }
 
@@ -258,7 +260,7 @@ function ConditionRow({
           onChange={(e) => {
             const field = e.target.value
             const operator = catalog.getDefaultOperatorForField(field)
-            onChange({ field, operator, value: catalog.emptyValueForOperator(operator) })
+            onChange({ field, operator, value: sessionServiceDefault(field, operator, catalog.emptyValueForOperator(operator)) })
           }}
           className="h-9 rounded-lg border border-border bg-background px-2 text-[12px] outline-none focus:border-[var(--studio-primary)]"
         >
@@ -272,7 +274,7 @@ function ConditionRow({
           value={condition.operator || 'eq'}
           onChange={(e) => {
             const operator = e.target.value
-            onChange({ operator, value: catalog.emptyValueForOperator(operator) })
+            onChange({ operator, value: sessionServiceDefault(condition.field, operator, catalog.emptyValueForOperator(operator)) })
           }}
           className="h-9 rounded-lg border border-border bg-background px-2 text-[12px] outline-none focus:border-[var(--studio-primary)]"
         >
@@ -437,9 +439,16 @@ export default function GroupedLeadFilterFields({
     () => getCatalogApi(entityType, catalogKey, catalogOverride),
     [entityType, catalogKey, catalogOverride]
   )
+  const draftConditions = draft?.conditions
+  const usesServices =
+    entityType === 'customer' && Array.isArray(draftConditions) && draftConditions.some((c) => c?.field === 'session.serviceID')
+  const sessionServices = useSessionServiceOptions(usesServices)
   const context = useMemo(
-    () => ({ leadReasons, locations, forms, teachers, tags, memberships, packages }),
-    [leadReasons, locations, forms, teachers, tags, memberships, packages]
+    () => ({
+      leadReasons, locations, forms, teachers, tags, memberships, packages, sessionServices,
+      sessionTypes: usesServices ? selectedSessionTypes(draftConditions) : null,
+    }),
+    [leadReasons, locations, forms, teachers, tags, memberships, packages, sessionServices, usesServices, draftConditions]
   )
   const entityLabel = entityType === 'customer' ? 'customer' : entityType === 'report' ? 'column' : 'lead'
 
