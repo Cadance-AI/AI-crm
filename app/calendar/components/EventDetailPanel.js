@@ -17,8 +17,9 @@ import { hasPermission } from "@/lib/permissions";
 import { studioWallTimeToUtcISO, utcToStudioWallTime } from "@/lib/studio-time";
 import { formatStudioDate, formatStudioTime } from "@/lib/studioLocalDate";
 import { openCheckoutTab, navigateCheckoutTab, closeCheckoutTab } from "@/lib/clover";
-import { NO_DEVICE_PAYMENT_METHODS } from "@/lib/paymentMethods";
+import { NO_DEVICE_PAYMENT_METHODS, SAVED_CARD_METHOD } from "@/lib/paymentMethods";
 import PaymentMethodPicker from "@/components/payments/PaymentMethodPicker";
+import SavedCardField from "@/components/payments/SavedCardField";
 import CheckNumberField from "@/components/payments/CheckNumberField";
 import { Sheet, SheetContent } from "@/components/ui/sheet";
 import LocationSelector from "@/components/shared/LocationSelector";
@@ -371,6 +372,9 @@ function GroupStudentRoster({
   const [saving, setSaving] = useState(null);
   const [payingId, setPayingId] = useState(null); // student currently showing the pay form
   const [payForm, setPayForm] = useState({ amount: "", method: "cash", checkNumber: "" });
+  // Saved card for the pay form — also how a "Manual card" taken over the phone is charged.
+  const [payCardID, setPayCardID] = useState("");
+  const [payError, setPayError] = useState(null);
   const [pendingAdd, setPendingAdd] = useState(null); // { customer, memberIds: [], absent } - waiting for member selection
   const [editingMembersId, setEditingMembersId] = useState(null); // customerId currently editing attending members
   const [editingMemberIds, setEditingMemberIds] = useState([]); // draft member selection while editing
@@ -832,6 +836,8 @@ function GroupStudentRoster({
 
   const openPayForm = (cid) => {
     setPayingId(cid);
+    setPayCardID("");
+    setPayError(null);
     setPayForm({
       amount: servicePrice != null ? String(servicePrice) : "",
       method: "cash",
@@ -840,13 +846,16 @@ function GroupStudentRoster({
   };
 
   const handleDirectPay = async (cid) => {
+    if (payForm.method === "saved_card" && !payCardID) return;
     const checkoutTab = payForm.method === "card" ? openCheckoutTab() : null;
     setSaving(cid);
+    setPayError(null);
     const res = await api.post(`/api/calendar/${eventId}/charge-student`, {
       customerID: cid,
       method: payForm.method,
       amount: payForm.amount !== "" ? Number(payForm.amount) : undefined,
       ...(payForm.method === "cheque" ? { checkNumber: payForm.checkNumber } : {}),
+      ...(payForm.method === "saved_card" ? { cardToken: payCardID } : {}),
     });
     if (res.success) {
       if (res.data?.checkoutUrl) navigateCheckoutTab(checkoutTab, res.data.checkoutUrl);
@@ -855,6 +864,8 @@ function GroupStudentRoster({
       setPayingId(null);
     } else {
       closeCheckoutTab(checkoutTab);
+      // A declined card must be visible, or staff would think the session was paid.
+      setPayError(res.error || "The payment could not be recorded.");
       await fetchEnrolled();
     }
     // Always refresh the calendar so the event badge + tooltip update
@@ -1456,7 +1467,7 @@ function GroupStudentRoster({
                           Method
                         </label>
                         <PaymentMethodPicker
-                          methods={NO_DEVICE_PAYMENT_METHODS}
+                          methods={[...NO_DEVICE_PAYMENT_METHODS, SAVED_CARD_METHOD]}
                           value={payForm.method}
                           onChange={(v) => setPayForm((p) => ({ ...p, method: v }))}
                         />
@@ -1466,8 +1477,24 @@ function GroupStudentRoster({
                           onChange={(v) => setPayForm((p) => ({ ...p, checkNumber: v }))}
                           className="mt-1.5"
                         />
+                        {payForm.method === "saved_card" && (
+                          <div className="mt-1.5">
+                            <SavedCardField
+                              method={payForm.method}
+                              locationID={c.locationID}
+                              customerID={cid}
+                              cardToken={payCardID}
+                              onCardChange={setPayCardID}
+                            />
+                          </div>
+                        )}
                       </div>
                     </div>
+                    {payError && (
+                      <p className="text-[11px] text-destructive" role="alert">
+                        {payError}
+                      </p>
+                    )}
                     <div className="flex gap-2">
                       <button
                         type="button"
@@ -1478,7 +1505,7 @@ function GroupStudentRoster({
                       </button>
                       <button
                         type="button"
-                        disabled={saving === cid}
+                        disabled={saving === cid || (payForm.method === "saved_card" && !payCardID)}
                         onClick={() => handleDirectPay(cid)}
                         className="flex-1 h-7 rounded-md bg-warning text-[11px] font-semibold text-white hover:bg-warning disabled:opacity-60"
                       >

@@ -20,6 +20,12 @@ import CheckNumberField from '@/components/payments/CheckNumberField'
 import { SendLinkChannelPicker, sendPaymentLink } from '@/components/payments/SendPaymentLinkMenu'
 import { dateInputToISO, todayDateInput } from '@/lib/studioLocalDate'
 import { formatDate } from '@/lib/utils'
+import {
+  appendFuturePaymentRow,
+  fillBlankFutureRemainder,
+  removeFuturePaymentRow,
+  updateFuturePaymentAmount,
+} from '@/lib/flexibleFuturePayments'
 
 // Wallet sits beside the other methods; a balance too small asks how to collect the rest.
 // POST /api/customer-membership charges the saved card itself.
@@ -46,7 +52,7 @@ export default function AssignMembershipForm({ customerID, locationID, onSuccess
   // Both back-datable, for members who joined and paid before being entered here.
   const [purchaseDate, setPurchaseDate] = useState(todayDateInput)
   const [paymentDate, setPaymentDate] = useState(todayDateInput)
-  const [method, setMethod] = useState('cash')
+  const [method, setMethod] = useState('terminal')
   const [linkChannel, setLinkChannel] = useState('email')
   const isLink = method === SHARE_LINK_METHOD.value
   const [checkNumber, setCheckNumber] = useState('')
@@ -65,14 +71,21 @@ export default function AssignMembershipForm({ customerID, locationID, onSuccess
   const [notes, setNotes] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [walletBalance, setWalletBalance] = useState(null)
-  const [shortfallMethod, setShortfallMethod] = useState('cash')
+  const [shortfallMethod, setShortfallMethod] = useState('terminal')
   const [walletAmount, setWalletAmount] = useState('')
-  const { ready: cloverReady, provider } = useCardProcessor(locationID)
+  const { ready: cloverReady, provider, loading: processorLoading } = useCardProcessor(locationID)
   // The reader is Stripe-only for memberships; the backend refuses it for other studios.
   const readerAvailable = provider === 'stripe'
   const paymentMethods = readerAvailable ? METHODS_WITH_READER : MEMBERSHIP_METHODS
   const oneTimeShortfallMethods = readerAvailable ? [...SHORTFALL_METHODS, TERMINAL_METHOD] : SHORTFALL_METHODS
   const planShortfallMethods = readerAvailable ? [...PLAN_SHORTFALL_METHODS, TERMINAL_METHOD] : PLAN_SHORTFALL_METHODS
+  // Terminal is only in the picker for Stripe studios — fall back so a non-Stripe
+  // location never lands on a method that isn't offered.
+  useEffect(() => {
+    if (processorLoading) return
+    if (!readerAvailable && method === 'terminal') setMethod('cash')
+    if (!readerAvailable && shortfallMethod === 'terminal') setShortfallMethod('cash')
+  }, [processorLoading, readerAvailable, method, shortfallMethod])
   // Set while a "Review and Pay" agreement session is pending acceptance —
   // the membership isn't assigned and nothing is charged until this resolves.
   const [agreementGate, setAgreementGate] = useState(null)
@@ -160,41 +173,28 @@ export default function AssignMembershipForm({ customerID, locationID, onSuccess
   const autopayAvailable = price > 0 && (renews || hasFuturePayments) && !(isLink && collectingFlexInitial)
   const autopayNotSelected = autopayAvailable && autopayOn && !autopayCardID
 
-  // Adding/removing a row (or changing the initial payment) changes how many
-  // ways the remaining balance splits, so re-spread it evenly across all rows
-  // rather than leaving a stray $0 box or a stale amount.
-  function splitFlexEvenly(rows, remaining) {
-    const base = rows.length ? Math.floor((remaining / rows.length) * 100) / 100 : 0
-    return rows.map((r, i) => ({
-      ...r,
-      amount: (i === rows.length - 1 ? Number((remaining - base * (rows.length - 1)).toFixed(2)) : base).toFixed(2),
-    }))
-  }
+  // A typed amount stays until staff change that same row. Adding a row only
+  // fills the new row with whatever is still left to schedule.
   function updateFlexInitialAmount(value) {
     setFlexInitialAmount(value)
-    setFlexFuturePayments((prev) => splitFlexEvenly(prev, price - (Number(value) || 0)))
+    setFlexFuturePayments((prev) => fillBlankFutureRemainder(prev, price - Number(value || 0)))
   }
   function addFlexFuturePayment() {
-    setFlexFuturePayments((prev) => {
-      const rows = [...prev, { _key: String(Date.now() + Math.random()), dueDate: '', amount: '' }]
-      return splitFlexEvenly(rows, price - flexInitialAmountN)
-    })
+    setFlexFuturePayments((prev) => appendFuturePaymentRow(prev, price - flexInitialAmountN, {
+      _key: String(Date.now() + Math.random()),
+      dueDate: '',
+      amount: '',
+    }))
   }
   function updateFlexFuturePayment(key, field, value) {
-    setFlexFuturePayments((prev) => {
-      if (field !== 'amount') return prev.map((r) => (r._key === key ? { ...r, [field]: value } : r))
-      const remaining = price - flexInitialAmountN
-      const leftover = Math.max(0, remaining - (Number(value) || 0))
-      const otherRows = prev.filter((r) => r._key !== key)
-      const splitOthers = splitFlexEvenly(otherRows, leftover)
-      return prev.map((r) => (r._key === key ? { ...r, amount: value } : splitOthers.find((o) => o._key === r._key)))
-    })
+    setFlexFuturePayments((prev) => (
+      field === 'amount'
+        ? updateFuturePaymentAmount(prev, key, value)
+        : prev.map((r) => (r._key === key ? { ...r, [field]: value } : r))
+    ))
   }
   function removeFlexFuturePayment(key) {
-    setFlexFuturePayments((prev) => {
-      const rows = prev.filter((r) => r._key !== key)
-      return splitFlexEvenly(rows, price - flexInitialAmountN)
-    })
+    setFlexFuturePayments((prev) => removeFuturePaymentRow(prev, key))
   }
 
   async function handleSubmit() {

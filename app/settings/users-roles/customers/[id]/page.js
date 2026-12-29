@@ -57,6 +57,13 @@ import AutopayControl from "@/components/payments/AutopayControl";
 import PayInstallmentDialog from "@/components/payments/PayInstallmentDialog";
 import PaymentDueCard from "@/components/payments/PaymentDueCard";
 import api, { getApiBaseUrl } from "@/lib/api";
+import {
+  adjustPendingAmountsForDrift,
+  appendFuturePaymentRow,
+  loadFuturePaymentRows,
+  removeFuturePaymentRow,
+  updateFuturePaymentAmount,
+} from "@/lib/flexibleFuturePayments";
 import { getToken } from "@/lib/auth";
 import CancelLessonDialog from "@/components/calendar/CancelLessonDialog";
 import SendLessonListDialog from "@/components/customers/SendLessonListDialog";
@@ -72,7 +79,14 @@ import {
   closeCheckoutTab,
   CHECKOUT_TOAST,
 } from "@/lib/clover";
-import { PAYMENT_METHODS, NO_DEVICE_PAYMENT_METHODS } from "@/lib/paymentMethods";
+import { PAYMENT_METHODS, NO_DEVICE_PAYMENT_METHODS, SAVED_CARD_METHOD, MANUAL_CARD_METHOD } from "@/lib/paymentMethods";
+import SavedCardField from "@/components/payments/SavedCardField";
+import { useCardMethodSelect } from "@/lib/manualCardMode";
+
+// The add-package dialogs charge a saved card through /api/customer-package/add (one-time)
+// and /api/payment (flexible initial payment) — both dispatch "saved_card". "Manual card"
+// is the same charge after staff type in a card given over the phone.
+const ADD_PACKAGE_METHODS = [...NO_DEVICE_PAYMENT_METHODS, SAVED_CARD_METHOD, MANUAL_CARD_METHOD];
 import {
   dateInputToISO,
   todayDateInput,
@@ -1064,18 +1078,20 @@ function PaymentSchedule({
     const key = `${plan._id}:${pendingSum}:${outstanding}`;
     if (reconciledRef.current === key) return; // already tried this exact mismatch this session
     reconciledRef.current = key;
-    const target = Math.max(0, Number(outstanding));
-    const base = Math.floor((target / pending.length) * 100) / 100;
+    const adjusted = adjustPendingAmountsForDrift(
+      pending.map((inst) => inst.amount),
+      outstanding,
+    );
     // An installment can't be set to $0 (the API rejects it), so a paid-off balance with
     // installments still pending is not something this can heal.
-    if (base <= 0) return;
+    if (!adjusted) return;
     Promise.all(
-      pending.map((inst, i) => {
-        const amount = i === pending.length - 1 ? Number((target - base * (pending.length - 1)).toFixed(2)) : base;
-        return api.patch(`/api/payment-plan/${plan._id}/installment/${inst.idx}/due-date`, {
+      pending.flatMap((inst, i) => {
+        if (Math.abs(Number(inst.amount || 0) - adjusted[i]) <= 0.01) return [];
+        return [api.patch(`/api/payment-plan/${plan._id}/installment/${inst.idx}/due-date`, {
           dueDate: new Date(inst.dueDate).toISOString().slice(0, 10),
-          amount,
-        });
+          amount: adjusted[i],
+        })];
       }),
     ).then((results) => {
       // Reload only if something changed; reloading after a rejected update retries it forever.
@@ -1151,10 +1167,9 @@ function PaymentSchedule({
                   const isOverdue = isNextDue && new Date(inst.dueDate) < new Date();
                   const isLast = idx === plan.installments.length - 1;
                   // Flexible schedules let staff pay less than the scheduled
-                  // amount (the shortfall gets rescheduled elsewhere, see
-                  // PayInstallmentDialog) — that's an underpayment, never a
-                  // discount, so only payment_plan's genuine last-installment
-                  // rounding discount gets the badge.
+                  // amount; the remainder stays on the same installment. That is
+                  // an underpayment, never a discount — only payment_plan's
+                  // genuine last-installment rounding discount gets the badge.
                   const hasDiscount =
                     isLast && plan.installmentAmount > inst.amount && billingType !== "flexible";
                   return (
@@ -1768,9 +1783,8 @@ function AddInstallmentDialog({ open, onClose, plan, outstanding, onSuccess }) {
   // an already-scheduled payment — those get PATCHed. Rows with no `origIdx`
   // are new and get POSTed. There's no delete-installment endpoint, so an
   // already-scheduled row can be re-dated/re-amounted but not removed.
-  // Loaded rows are immediately reconciled against `target` — if the schedule
-  // had drifted from the real outstanding balance, opening this panel is
-  // what fixes it, rather than making staff notice and correct it by hand.
+  // Load the saved pending schedule as-is. Opening this panel must not rewrite
+  // a custom $200 / $600 plan just because the outstanding balance differs.
   useEffect(() => {
     if (open && plan) {
       const pending = plan.installments
@@ -1782,7 +1796,7 @@ function AddInstallmentDialog({ open, onClose, plan, outstanding, onSuccess }) {
           dueDate: new Date(inst.dueDate).toISOString().slice(0, 10),
           amount: Number(inst.amount).toFixed(2),
         }));
-      setRows(splitEvenly(pending, target));
+      setRows(loadFuturePaymentRows(pending));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, plan]);
@@ -1790,36 +1804,24 @@ function AddInstallmentDialog({ open, onClose, plan, outstanding, onSuccess }) {
   const rowsTotal = rows.reduce((sum, r) => sum + (Number(r.amount) || 0), 0);
   const amountLeft = Number((target - rowsTotal).toFixed(2));
 
-  // Adding/removing a row, or editing one row's amount, re-spreads the fixed
-  // scheduled total across the rest — same auto-balancing as the enrollment
-  // form, so a short-paid or overtyped row never has to be hand-corrected.
-  function splitEvenly(list, remaining) {
-    const base = list.length ? Math.floor((remaining / list.length) * 100) / 100 : 0;
-    return list.map((r, i) => ({
-      ...r,
-      amount: (i === list.length - 1 ? Number((remaining - base * (list.length - 1)).toFixed(2)) : base).toFixed(2),
-    }));
-  }
-
+  // A typed amount stays until staff change that same row. Adding a row only
+  // fills the new row with whatever is still left to schedule.
   function updateRow(key, field, value) {
     if (field !== "amount") {
       setRows((prev) => prev.map((r) => (r._key === key ? { ...r, [field]: value } : r)));
       return;
     }
-    setRows((prev) => {
-      const leftover = Math.max(0, target - (Number(value) || 0));
-      const others = prev.filter((r) => r._key !== key);
-      const split = splitEvenly(others, leftover);
-      return prev.map((r) => (r._key === key ? { ...r, amount: value } : split.find((o) => o._key === r._key)));
-    });
+    setRows((prev) => updateFuturePaymentAmount(prev, key, value));
   }
 
   function addRow() {
     setRows((prev) =>
-      splitEvenly(
-        [...prev, { _key: String(Date.now() + Math.random()), origIdx: null, dueDate: "", amount: "" }],
-        target,
-      ),
+      appendFuturePaymentRow(prev, target, {
+        _key: String(Date.now() + Math.random()),
+        origIdx: null,
+        dueDate: "",
+        amount: "",
+      }),
     );
   }
 
@@ -1830,7 +1832,7 @@ function AddInstallmentDialog({ open, onClose, plan, outstanding, onSuccess }) {
   // closes and the parent reloads the plan fresh.
   async function removeRow(row) {
     if (row.origIdx == null) {
-      setRows((prev) => splitEvenly(prev.filter((r) => r._key !== row._key), target));
+      setRows((prev) => removeFuturePaymentRow(prev, row._key));
       return;
     }
     if (!window.confirm(`Remove the $${Number(row.amount).toFixed(2)} payment due ${row.dueDate}?`)) return;
@@ -2181,6 +2183,9 @@ function PackagesTab({ customerID, locationID }) {
   const [addInstallTarget, setAddInstallTarget] = useState(null); // { plan, outstanding }
   const toast = useToast();
   const { ready: cloverReady } = useCardProcessor(locationID);
+  const cardMethodSelect = useCardMethodSelect();
+  const [savedCardID, setSavedCardID] = useState("");
+  const [initialCardID, setInitialCardID] = useState("");
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -2363,6 +2368,15 @@ function PackagesTab({ customerID, locationID }) {
         return;
       }
     }
+    if (
+      addForm.billingType === "one_time" &&
+      addForm.billing.method === "saved_card" &&
+      totalAmount > 0 &&
+      !savedCardID
+    ) {
+      toast.error("Choose a saved card, or enter and save the card first.");
+      return;
+    }
     const checkoutTab = payWithClover ? openCheckoutTab() : null;
     setAdding(true);
     const payload = {
@@ -2382,7 +2396,10 @@ function PackagesTab({ customerID, locationID }) {
       billingType: addForm.billingType,
       billing:
         addForm.billingType === "one_time"
-          ? { method: addForm.billing.method }
+          ? {
+              method: addForm.billing.method,
+              ...(addForm.billing.method === "saved_card" ? { savedCardID } : {}),
+            }
           : addForm.billingType === "payment_plan"
             ? {
                 numberOfInstallments: Number(
@@ -3202,17 +3219,26 @@ function PackagesTab({ customerID, locationID }) {
                   <FormField label="Payment Method" required>
                     <div className="relative">
                       <select
-                        value={addForm.billing.method}
-                        onChange={(e) => setBilling("method", e.target.value)}
+                        value={cardMethodSelect.selectValue(addForm.billing.method)}
+                        onChange={(e) => setBilling("method", cardMethodSelect.methodFor(e.target.value))}
                         className="h-9 w-full appearance-none rounded-lg border border-border bg-background px-3 pr-8 text-[13px] outline-none focus:border-primary capitalize"
                       >
-                        {NO_DEVICE_PAYMENT_METHODS.map((m) => (
+                        {ADD_PACKAGE_METHODS.map((m) => (
                           <option key={m.value} value={m.value}>
                             {m.label}
                           </option>
                         ))}
                       </select>
                       <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+                    </div>
+                    <div className="mt-1.5">
+                      <SavedCardField
+                        method={addForm.billing.method}
+                        locationID={locationID}
+                        customerID={customerID}
+                        cardToken={savedCardID}
+                        onCardChange={setSavedCardID}
+                      />
                     </div>
                   </FormField>
                   {cloverNotConnected && (
@@ -3405,6 +3431,9 @@ function EnrollmentsTab({
   const [selectedPkg, setSelectedPkg] = useState(null);
   const [adding, setAdding] = useState(false);
   const { ready: cloverReady } = useCardProcessor(locationID);
+  const cardMethodSelect = useCardMethodSelect();
+  const [savedCardID, setSavedCardID] = useState("");
+  const [initialCardID, setInitialCardID] = useState("");
 
   const [cancelTarget, setCancelTarget] = useState(null);
   const [cancelling, setCancelling] = useState(false);
@@ -3683,6 +3712,24 @@ function EnrollmentsTab({
         return;
       }
     }
+    if (
+      addForm.billingType === "one_time" &&
+      addForm.billing.method === "saved_card" &&
+      enrTotalAmount > 0 &&
+      !savedCardID
+    ) {
+      toast.error("Choose a saved card, or enter and save the card first.");
+      return;
+    }
+    if (
+      addForm.billingType === "flexible" &&
+      Number(addForm.billing.initialPayment || 0) > 0 &&
+      addForm.billing.initialPaymentMethod === "saved_card" &&
+      !initialCardID
+    ) {
+      toast.error("Choose a saved card, or enter and save the card first.");
+      return;
+    }
     const checkoutTab =
       payWithClover || flexInitialByCard ? openCheckoutTab() : null;
     setAdding(true);
@@ -3707,7 +3754,10 @@ function EnrollmentsTab({
       billingType: addForm.billingType,
       billing:
         addForm.billingType === "one_time"
-          ? { method: addForm.billing.method }
+          ? {
+              method: addForm.billing.method,
+              ...(addForm.billing.method === "saved_card" ? { savedCardID } : {}),
+            }
           : addForm.billingType === "payment_plan"
             ? {
                 installmentMode: addForm.billing.installmentMode || "count",
@@ -3758,6 +3808,9 @@ function EnrollmentsTab({
         type: "package_purchase",
         amount: initialPayment,
         method: addForm.billing.initialPaymentMethod || "cash",
+        ...(addForm.billing.initialPaymentMethod === "saved_card"
+          ? { cardToken: initialCardID }
+          : {}),
       });
       if (!payRes.success) {
         closeCheckoutTab(checkoutTab);
@@ -4760,19 +4813,28 @@ function EnrollmentsTab({
                           <FormField label="Payment Method" required>
                             <div className="relative">
                               <select
-                                value={addForm.billing.method}
+                                value={cardMethodSelect.selectValue(addForm.billing.method)}
                                 onChange={(e) =>
-                                  setEnrBilling("method", e.target.value)
+                                  setEnrBilling("method", cardMethodSelect.methodFor(e.target.value))
                                 }
                                 className="h-8 w-full appearance-none rounded-lg border border-border bg-background px-3 pr-8 text-[12px] outline-none focus:border-primary capitalize"
                               >
-                                {NO_DEVICE_PAYMENT_METHODS.map((m) => (
+                                {ADD_PACKAGE_METHODS.map((m) => (
                                   <option key={m.value} value={m.value}>
                                     {m.label}
                                   </option>
                                 ))}
                               </select>
                               <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+                            </div>
+                            <div className="mt-1.5">
+                              <SavedCardField
+                                method={addForm.billing.method}
+                                locationID={locationID}
+                                customerID={customerID}
+                                cardToken={savedCardID}
+                                onCardChange={setSavedCardID}
+                              />
                             </div>
                           </FormField>
                           {cloverNotConnected && (
@@ -4966,21 +5028,30 @@ function EnrollmentsTab({
                                 />
                               </div>
                               <select
-                                value={addForm.billing.initialPaymentMethod}
+                                value={cardMethodSelect.selectValue(addForm.billing.initialPaymentMethod)}
                                 onChange={(e) =>
                                   setEnrBilling(
                                     "initialPaymentMethod",
-                                    e.target.value,
+                                    cardMethodSelect.methodFor(e.target.value),
                                   )
                                 }
                                 className="w-full rounded-md border border-border bg-background px-2.5 py-1.5 text-[11px] capitalize outline-none focus:border-primary"
                               >
-                                {NO_DEVICE_PAYMENT_METHODS.map((m) => (
+                                {ADD_PACKAGE_METHODS.map((m) => (
                                   <option key={m.value} value={m.value}>
                                     {m.label}
                                   </option>
                                 ))}
                               </select>
+                            </div>
+                            <div className="mt-1.5">
+                              <SavedCardField
+                                method={addForm.billing.initialPaymentMethod}
+                                locationID={locationID}
+                                customerID={customerID}
+                                cardToken={initialCardID}
+                                onCardChange={setInitialCardID}
+                              />
                             </div>
                           </div>
                           <div className="flex items-center justify-between pt-2 border-t border-border">

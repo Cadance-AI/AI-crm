@@ -66,7 +66,7 @@ function AdjustWalletDialog({ open, mode, customerID, locationID, onClose, onSuc
   const [amount, setAmount] = useState("");
   const [note, setNote] = useState("");
   const [description, setDescription] = useState("");
-  const [method, setMethod] = useState("cash");
+  const [method, setMethod] = useState("terminal");
   const [deviceID, setDeviceID] = useState("");
   const [savedCardID, setSavedCardID] = useState("");
   const [checkNumber, setCheckNumber] = useState("");
@@ -95,7 +95,7 @@ function AdjustWalletDialog({ open, mode, customerID, locationID, onClose, onSuc
     setAmount("");
     setNote("");
     setDescription("");
-    setMethod("cash");
+    setMethod("terminal");
     setDeviceID("");
     setSavedCardID("");
     setCheckNumber("");

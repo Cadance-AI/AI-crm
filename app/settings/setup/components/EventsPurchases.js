@@ -23,6 +23,12 @@ import SearchInput from '@/components/ui/search-input'
 import { Checkbox } from '@/components/ui/checkbox'
 import { AddToStudioButton } from './AddToStudioDialog'
 import api from '@/lib/api'
+import {
+  appendFuturePaymentRow,
+  fillBlankFutureRemainder,
+  removeFuturePaymentRow,
+  updateFuturePaymentAmount,
+} from '@/lib/flexibleFuturePayments'
 import { nameWithMembers, formatDate } from '@/lib/utils'
 import { dateInputToISO, todayDateInput } from '@/lib/studioLocalDate'
 import { toast } from '@/components/ui/toast'
@@ -45,6 +51,9 @@ import { useCardProcessor } from '@/app/settings/payments/useCardProcessor'
 const money = (n) => `$${Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 
 const selectCls = 'h-9 rounded-md border border-border bg-background px-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
+
+/** A "YYYY-MM-DD" day already over in the studio's timezone. The day itself still counts as open. */
+const isPastDay = (ymd) => Boolean(ymd) && ymd < todayDateInput()
 
 function StatusBadge({ active }) {
   return (
@@ -503,10 +512,12 @@ function TemplateDialog({ open, onClose, template, products, eventTypes, onRefre
   const [eventTypeID, setEventTypeID] = useState('')
   const [locationID, setLocationID] = useState([])
   const [items, setItems] = useState([])
+  const [expiryDate, setExpiryDate] = useState('')
   const [saving, setSaving] = useState(false)
 
   useEffect(() => {
     if (!open) return
+    setExpiryDate(template?.expiryDate || '')
     if (template) {
       setName(template.name || '')
       setLocationID(locIds(template.locationID))
@@ -526,7 +537,7 @@ function TemplateDialog({ open, onClose, template, products, eventTypes, onRefre
     if (lineItems.length === 0) { toast.error('Add at least one product'); return }
     setSaving(true)
     try {
-      const payload = { locationID, name: name.trim(), eventTypeID: eventTypeID || undefined, lineItems }
+      const payload = { locationID, name: name.trim(), eventTypeID: eventTypeID || undefined, lineItems, expiryDate: expiryDate || null }
       const res = isEdit ? await api.put(`/api/purchase-template/${template._id}`, payload) : await api.post('/api/purchase-template', payload)
       if (res.success) { toast.success(isEdit ? 'Template updated' : 'Template created'); onRefresh(); onClose() }
       else toast.error('Failed', { description: res.error })
@@ -554,7 +565,16 @@ function TemplateDialog({ open, onClose, template, products, eventTypes, onRefre
                 {eventTypes.map((et) => <option key={et._id} value={et._id}>{et.name}</option>)}
               </select>
             </div>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="t-expiry">Expiry date (event end)</Label>
+              <Input id="t-expiry" type="date" value={expiryDate} max="9999-12-31" aria-describedby="t-expiry-help" onChange={(e) => setExpiryDate(e.target.value)} />
+            </div>
           </div>
+          <p id="t-expiry-help" className={['text-xs -mt-2', isPastDay(expiryDate) ? 'text-destructive' : 'text-muted-foreground'].join(' ')}>
+            {isPastDay(expiryDate)
+              ? 'This date has passed, so it won’t be filled in on new purchases. Set the next event’s date.'
+              : 'Optional. Filled in on every purchase made from this template; staff can still change it there.'}
+          </p>
           <LineItemsEditor items={items} setItems={setItems} products={products} />
           <DialogFooter className="pt-2">
             <Button type="button" variant="outline" onClick={onClose} disabled={saving}>Cancel</Button>
@@ -566,7 +586,8 @@ function TemplateDialog({ open, onClose, template, products, eventTypes, onRefre
   )
 }
 
-export function SavedTemplatesTab() {
+/** `refreshKey`: change it to reload the list, e.g. after a purchase was saved as a template. */
+export function SavedTemplatesTab({ refreshKey = 0 }) {
   const [rows, setRows] = useState([])
   const selection = useRowSelection(rows)
   const { clearSelection } = selection
@@ -595,7 +616,7 @@ export function SavedTemplatesTab() {
     } finally { setLoading(false); clearSelection() }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
-  useEffect(() => { const t = setTimeout(() => load(search), 250); return () => clearTimeout(t) }, [search, load])
+  useEffect(() => { const t = setTimeout(() => load(search), 250); return () => clearTimeout(t) }, [search, load, refreshKey])
 
   async function openEdit(row) {
     const res = await api.get(`/api/purchase-template/${row._id}`)
@@ -633,6 +654,7 @@ export function SavedTemplatesTab() {
             <TableHead className="py-3 px-4 text-xs font-medium text-muted-foreground">Template Name</TableHead>
             <TableHead className="py-3 px-4 text-xs font-medium text-muted-foreground">Event Type</TableHead>
             <TableHead className="py-3 px-4 text-xs font-medium text-muted-foreground">Default Products</TableHead>
+            <TableHead className="py-3 px-4 text-xs font-medium text-muted-foreground">Expiry Date</TableHead>
             <TableHead className="py-3 px-4 text-xs font-medium text-muted-foreground">Last Updated</TableHead>
             <TableHead className="py-3 px-4 text-xs font-medium text-muted-foreground">Status</TableHead>
             <TableHead className="w-12 py-3 pr-4 pl-0" />
@@ -641,12 +663,16 @@ export function SavedTemplatesTab() {
         <TableBody>
           <SortableContext items={rows.map((r) => r._id)} strategy={verticalListSortingStrategy}>
           {rows.length === 0 ? (
-            <TableRow><TableCell colSpan={8} className="py-16 text-center text-sm text-muted-foreground">{search ? 'No templates match your search.' : 'No saved templates yet. Click "Add Template" to create one.'}</TableCell></TableRow>
+            <TableRow><TableCell colSpan={9} className="py-16 text-center text-sm text-muted-foreground">{search ? 'No templates match your search.' : 'No saved templates yet. Click "Add Template" to create one.'}</TableCell></TableRow>
           ) : rows.map((row) => (
             <SortableRow key={row._id} id={row._id} selection={selection} disabled={!!search} onClick={() => openEdit(row)}>
               <TableCell className="py-3 px-4 text-sm font-medium text-foreground">{row.name}</TableCell>
               <TableCell className="py-3 px-4 text-sm text-foreground">{row.eventTypeID?.name || '—'}</TableCell>
               <TableCell className="py-3 px-4 text-sm text-muted-foreground">{row.lineItems?.length ?? 0} product{(row.lineItems?.length ?? 0) !== 1 ? 's' : ''}</TableCell>
+              <TableCell className="py-3 px-4 text-sm text-muted-foreground whitespace-nowrap">
+                {row.expiryDate ? formatDate(row.expiryDate) : '—'}
+                {isPastDay(row.expiryDate) && <span className="ml-1.5 text-xs text-destructive">Passed</span>}
+              </TableCell>
               <TableCell className="py-3 px-4 text-sm text-muted-foreground">{row.updatedAt ? formatDate(row.updatedAt) : '—'}</TableCell>
               <TableCell className="py-3 px-4"><StatusBadge active={row.isActive} /></TableCell>
               <TableCell className="py-3 pr-4 pl-0" onClick={(e) => e.stopPropagation()}>
@@ -696,19 +722,21 @@ export function CreateEventPurchaseDialog({ open, onClose, onCreated, initialCus
   const [purchaseDate, setPurchaseDate] = useState(todayISO())
   // When the event / competition ends. After it passes the purchase completes on its own.
   const [expiryDate, setExpiryDate] = useState('')
+  // The date the last template filled in, so switching templates clears it but never a hand-picked one.
+  const [templateExpiry, setTemplateExpiry] = useState('')
   const [notes, setNotes] = useState('')
 
   // Billing
   const [billingType, setBillingType] = useState('one_time') // one_time | payment_plan | flexible
   const [collectNow, setCollectNow] = useState(true)
-  const [payMethod, setPayMethod] = useState('cash') // cash | card | ach | terminal | cheque | other | saved_card | link
+  const [payMethod, setPayMethod] = useState('terminal') // cash | card | ach | terminal | cheque | other | saved_card | link
   const [linkChannel, setLinkChannel] = useState('email')
   const isLink = payMethod === SHARE_LINK_METHOD.value
   const [savedCardID, setSavedCardID] = useState('')
   const [deviceID, setDeviceID] = useState('')
   const [checkNumber, setCheckNumber] = useState('')
   const [collectDate, setCollectDate] = useState(todayISO())
-  const [shortfallMethod, setShortfallMethod] = useState('cash')
+  const [shortfallMethod, setShortfallMethod] = useState('terminal')
   const [walletAmount, setWalletAmount] = useState('')
   const [walletBalance, setWalletBalance] = useState(null)
   // tip
@@ -730,8 +758,9 @@ export function CreateEventPurchaseDialog({ open, onClose, onCreated, initialCus
     setCustomer(initialCustomerID ? { _id: initialCustomerID, name: initialCustomerName || '' } : null)
     setCustomerQuery(''); setEventTypeID(''); setTemplateID('')
     setName(''); setItems([]); setSaveAsTemplate(false); setPurchaseDate(todayISO()); setNotes('')
-    setBillingType('one_time'); setCollectNow(true); setPayMethod('cash'); setLinkChannel('email'); setSavedCardID(''); setDeviceID(''); setCheckNumber(''); setCollectDate(todayISO())
-    setShortfallMethod('cash'); setWalletAmount(''); setWalletBalance(null)
+    setExpiryDate(''); setTemplateExpiry('')
+    setBillingType('one_time'); setCollectNow(true); setPayMethod('terminal'); setLinkChannel('email'); setSavedCardID(''); setDeviceID(''); setCheckNumber(''); setCollectDate(todayISO())
+    setShortfallMethod('terminal'); setWalletAmount(''); setWalletBalance(null)
     setTipEnabled(false); setTipTeacherID(''); setTipAmount('')
     setPlanCount('3'); setPlanFreq('monthly'); setPlanStart(todayISO())
     setFlexInitialAmount('0'); setFlexInitialDate(todayISO()); setFlexFuturePayments([{ _key: 'fp-0', dueDate: '', amount: '' }])
@@ -771,12 +800,18 @@ export function CreateEventPurchaseDialog({ open, onClose, onCreated, initialCus
     return list.slice(0, 50)
   })()
 
+  const appliedTemplate = templates.find((t) => t._id === templateID)
+
   function applyTemplate(id) {
     setTemplateID(id)
     const tpl = templates.find((x) => x._id === id)
     if (!tpl) return
     if (!name.trim()) setName(tpl.name)
     if (tpl.eventTypeID) setEventTypeID(tpl.eventTypeID._id || tpl.eventTypeID)
+    // A date that has passed isn't filled in: the purchase would complete the moment it is created.
+    const nextExpiry = tpl.expiryDate && !isPastDay(tpl.expiryDate) ? tpl.expiryDate : ''
+    if (nextExpiry || expiryDate === templateExpiry) setExpiryDate(nextExpiry)
+    setTemplateExpiry(nextExpiry)
     setItems((tpl.lineItems || []).map((li) => ({
       productID: li.productID?._id || li.productID || '',
       name: li.name || '', quantity: li.quantity ?? 1, unitPrice: li.unitPrice ?? 0, discount: li.discount ?? 0,
@@ -812,42 +847,32 @@ export function CreateEventPurchaseDialog({ open, onClose, onCreated, initialCus
   const flexFutureTotal = flexFuturePayments.reduce((s, r) => s + (Number(r.amount) || 0), 0)
   const flexAmountLeftToSchedule = payable - flexInitialAmountN - flexFutureTotal
   const flexBalanced = Math.abs(flexAmountLeftToSchedule) < 0.01
+  const flexDatesReady = (flexInitialAmountN <= 0 || Boolean(flexInitialDate))
+    && flexFuturePayments.every((row) => !(Number(row.amount) > 0) || Boolean(row.dueDate))
 
-  // Adding/removing a row (or changing the initial payment) changes how many
-  // ways the remaining balance splits, so re-spread it evenly across all rows
-  // rather than leaving a stray $0 box or a stale amount.
-  function splitFlexEvenly(rows, remaining) {
-    const base = rows.length ? Math.floor((remaining / rows.length) * 100) / 100 : 0
-    return rows.map((r, i) => ({
-      ...r,
-      amount: (i === rows.length - 1 ? Number((remaining - base * (rows.length - 1)).toFixed(2)) : base).toFixed(2),
-    }))
-  }
+  // A typed amount stays until staff change that same row. Adding a row only
+  // fills the new row with whatever is still left to schedule. A blank or
+  // automatic remainder follows the initial payment, including the wallet.
   function updateFlexInitialAmount(value) {
     setFlexInitialAmount(value)
-    setFlexFuturePayments((prev) => splitFlexEvenly(prev, payable - (Number(value) || 0)))
+    setFlexFuturePayments((prev) => fillBlankFutureRemainder(prev, payable - Number(value || 0)))
   }
   function addFlexFuturePayment() {
-    setFlexFuturePayments((prev) => {
-      const rows = [...prev, { _key: String(Date.now() + Math.random()), dueDate: '', amount: '' }]
-      return splitFlexEvenly(rows, payable - flexInitialAmountN)
-    })
+    setFlexFuturePayments((prev) => appendFuturePaymentRow(prev, payable - flexInitialAmountN, {
+      _key: String(Date.now() + Math.random()),
+      dueDate: '',
+      amount: '',
+    }))
   }
   function updateFlexFuturePayment(key, field, value) {
-    setFlexFuturePayments((prev) => {
-      if (field !== 'amount') return prev.map((r) => (r._key === key ? { ...r, [field]: value } : r))
-      const remaining = payable - flexInitialAmountN
-      const leftover = Math.max(0, remaining - (Number(value) || 0))
-      const otherRows = prev.filter((r) => r._key !== key)
-      const splitOthers = splitFlexEvenly(otherRows, leftover)
-      return prev.map((r) => (r._key === key ? { ...r, amount: value } : splitOthers.find((o) => o._key === r._key)))
-    })
+    setFlexFuturePayments((prev) => (
+      field === 'amount'
+        ? updateFuturePaymentAmount(prev, key, value)
+        : prev.map((r) => (r._key === key ? { ...r, [field]: value } : r))
+    ))
   }
   function removeFlexFuturePayment(key) {
-    setFlexFuturePayments((prev) => {
-      const rows = prev.filter((r) => r._key !== key)
-      return splitFlexEvenly(rows, payable - flexInitialAmountN)
-    })
+    setFlexFuturePayments((prev) => removeFuturePaymentRow(prev, key))
   }
 
   async function submit() {
@@ -858,6 +883,11 @@ export function CreateEventPurchaseDialog({ open, onClose, onCreated, initialCus
     if (payable > 0 && collectsBySavedCard && !savedCardID) { toast.error('Select a saved card'); return }
     if (payable > 0 && collectNow && achNotAvailable) { toast.error('ACH needs Stripe — connect it in Settings → Integrations.'); return }
     if (payable > 0 && collectNow && terminalDeviceMissing) { toast.error('Select a terminal device'); return }
+    if (isFlex && flexInitialAmountN > 0 && !flexInitialDate) { toast.error('Please set the initial payment date'); return }
+    if (isFlex && flexFuturePayments.some((row) => Number(row.amount) > 0 && !row.dueDate)) {
+      toast.error('Every future payment needs a due date')
+      return
+    }
     setSaving(true)
     try {
       const res = await api.post('/api/purchase', {
@@ -1050,6 +1080,11 @@ export function CreateEventPurchaseDialog({ open, onClose, onCreated, initialCus
                 </div>
               </div>
 
+              {!expiryDate && isPastDay(appliedTemplate?.expiryDate) && (
+                <p role="status" className="text-xs text-destructive -mb-2">
+                  This template’s expiry date ({formatDate(appliedTemplate.expiryDate)}) has passed, so it wasn’t filled in. Pick the new event’s date.
+                </p>
+              )}
               <p className="text-xs text-muted-foreground -mb-2">
                 Set the day the event or competition ends: once it passes, every product is checked off and the purchase moves to Completed automatically. You can also change it later from the customer profile.
               </p>
@@ -1304,6 +1339,9 @@ export function CreateEventPurchaseDialog({ open, onClose, onCreated, initialCus
                     {!flexBalanced && (
                       <p className="text-[11px] text-destructive">Initial payment plus future payments must add up to the payable balance.</p>
                     )}
+                    {flexBalanced && !flexDatesReady && (
+                      <p className="text-[11px] text-destructive">Every future payment needs a due date.</p>
+                    )}
                   </div>
 
                   {flexInitialAmountN > 0 && (
@@ -1334,7 +1372,7 @@ export function CreateEventPurchaseDialog({ open, onClose, onCreated, initialCus
                   saving ||
                   walletOver ||
                   (isPlan && planCountN < 2) ||
-                  (isFlex && !flexBalanced) ||
+                  (isFlex && (!flexBalanced || !flexDatesReady)) ||
                   (collectNow && savedCardMissing) ||
                   (collectNow && achNotAvailable) ||
                   (collectNow && terminalDeviceMissing)

@@ -20,6 +20,24 @@ vi.mock('../CallMessageInput', () => ({
 }))
 vi.mock('../CallLogList', () => ({ default: () => null }))
 vi.mock('next/link', () => ({ default: ({ children, href }) => <a href={href}>{children}</a> }))
+vi.mock('@/lib/api', () => ({
+  default: {
+    get: vi.fn(async (url) => {
+      if (String(url).includes('/conversations/number/')) {
+        return {
+          success: true,
+          data: {
+            messages: [
+              { _id: '1', status: 'sent', to: '+14044803123', from: '+12125550100', message: 'Are you free Monday?', createdAt: '2026-11-04T22:21:00Z' },
+              { _id: '2', status: 'received', to: '+12125550100', from: '+14044803123', message: 'I could move it to Monday evening', createdAt: '2026-11-04T22:22:00Z' },
+            ],
+          },
+        }
+      }
+      return { success: true, data: [] }
+    }),
+  },
+}))
 
 import ConversationView from '../ConversationView'
 
@@ -60,9 +78,10 @@ describe('ConversationView with household members', () => {
     renderView()
     const select = screen.getByLabelText('To')
     const options = Array.from(select.querySelectorAll('option')).map((o) => o.textContent)
-    expect(options).toHaveLength(2)
+    expect(options).toHaveLength(3)
     expect(options[0]).toMatch(/Alyssa Gomez.*account holder.*\+14043683733/)
     expect(options[1]).toMatch(/Max Higgins \(Fiancé\).*\+14044803123/)
+    expect(options[2]).toMatch(/Alyssa Gomez and Max Higgins \(Fiancé\) \(both\)/)
   })
 
   it('texts the account holder by default - nothing changes for people without members', async () => {
@@ -97,12 +116,28 @@ describe('ConversationView with household members', () => {
     expect(onPlaceCall).toHaveBeenCalledWith(null)
   })
 
-  it('labels messages to and from the member as theirs, not the account holder\'s', () => {
+  it('keeps messages to and from the member out of the account holder\'s view', () => {
     renderView()
-    expect(screen.getByText('To Max Higgins (Fiancé)')).toBeTruthy() // the text staff sent to Max
-    expect(screen.getByText('Max Higgins (Fiancé)')).toBeTruthy() // Max's reply
-    // Alyssa's own message carries no member label
+    expect(screen.queryByText('Are you free Monday?')).toBeNull()
+    expect(screen.queryByText('I could move it to Monday evening')).toBeNull()
+    expect(screen.getByText('It is Alyssa here')).toBeTruthy()
+  })
+
+  it('labels messages to and from the member as theirs when both are shown', async () => {
+    renderView()
+    await userEvent.selectOptions(screen.getByLabelText('To'), 'both-m1')
+    expect(await screen.findByText('To Max Higgins (Fiancé)')).toBeTruthy()
+    expect(screen.getByText('Max Higgins (Fiancé)')).toBeTruthy()
     expect(screen.getAllByText(/^(To )?Max Higgins \(Fiancé\)$/)).toHaveLength(2)
+  })
+
+  it('sends once to the account holder and once to the member when both are selected', async () => {
+    const { onSendMessage } = renderView()
+    await userEvent.selectOptions(screen.getByLabelText('To'), 'both-m1')
+    await userEvent.click(screen.getByText('send-sms'))
+    expect(onSendMessage).toHaveBeenCalledTimes(2)
+    expect(onSendMessage.mock.calls[0][0].recipient).toMatchObject({ phoneNumber: '+14043683733', isMember: false })
+    expect(onSendMessage.mock.calls[1][0].recipient).toMatchObject({ phoneNumber: '+14044803123', isMember: true })
   })
 
   it('shows no recipient picker for a contact without members', () => {
