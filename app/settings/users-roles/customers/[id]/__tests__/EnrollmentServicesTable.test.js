@@ -98,3 +98,75 @@ describe('Services table, after both lessons have ended', () => {
     expect(screen.queryByText('All scheduled lessons are paid')).toBeNull()
   })
 })
+
+// A cancelled program that still counts 3 lessons used with only 1 lesson on the
+// calendar (two booked lessons were released by the cancellation without their sessions
+// being handed back). The gap must not be shown as imported, paid sessions.
+describe('Services table, lessons counted with nothing on the calendar', () => {
+  afterEach(cleanup)
+
+  const ONE_LESSON = [lesson('x', '2026-12-07T23:50:00Z', '2026-12-08T00:40:00Z', 'completed')]
+  const counted = [
+    {
+      ...PL, sessionsTotal: 30, sessionsUsed: 3, sessionsCompleted: 1, sessionsScheduled: 0,
+      pricePerSession: 165, finalAmount: 4650, isChargeable: true,
+    },
+  ]
+  const renderExpanded = (enr) =>
+    render(
+      <EnrollmentServicesTable
+        enr={enr} cp={{ billingType: 'one_time', amountCollected: 0, totalPaid: 4650 }}
+        services={counted} calendarEvents={ONE_LESSON} customerID={CUSTOMER}
+        expandedServices={new Set([`${enr._id}-0`])} onToggle={() => {}}
+      />,
+    )
+
+  it('flags the gap for review on an enrollment that was not imported', () => {
+    renderExpanded(ENR)
+    expect(screen.getByText('2 lessons counted with no lesson on the calendar')).toBeTruthy()
+    expect(screen.getByText('Needs review')).toBeTruthy()
+    expect(screen.queryByText(/imported session/)).toBeNull()
+  })
+
+  it('still shows a migration\'s sessions taken as imported and paid', () => {
+    renderExpanded({ ...ENR, importBatchID: 'batch-1' })
+    expect(screen.getByText('2 imported sessions (no lesson date on record)')).toBeTruthy()
+    expect(screen.queryByText('Needs review')).toBeNull()
+  })
+})
+
+// A cancelled program's unused lessons were refunded, credited to the wallet or forfeited,
+// so it must not advertise paid credit as still available. What is owed stays visible.
+describe('Services table, cancelled program', () => {
+  afterEach(cleanup)
+
+  const line = (used) => [{
+    ...PL, sessionsTotal: 30, sessionsUsed: used, sessionsCompleted: 1, sessionsScheduled: 0,
+    pricePerSession: 165, finalAmount: 4650, isChargeable: true,
+  }]
+  const ONE = [lesson('x', '2026-12-07T23:50:00Z', '2026-12-08T00:40:00Z', 'completed')]
+  const renderWith = (cp, used = 1) =>
+    render(
+      <EnrollmentServicesTable
+        enr={ENR} cp={cp} services={line(used)} calendarEvents={ONE} customerID={CUSTOMER}
+        expandedServices={new Set()} onToggle={() => {}}
+      />,
+    )
+  const creditCell = () => screen.getByText('Private Lesson').closest('div[class*="grid"]').lastElementChild.textContent
+
+  it('paid in full then cancelled: nothing available', () => {
+    renderWith({ status: 'cancelled', billingType: 'one_time', amountCollected: 4650, totalPaid: 4650 })
+    expect(creditCell()).toMatch(/^0 lessons\$0\.00 available$/)
+  })
+
+  it('still shows what is owed for lessons taken', () => {
+    renderWith({ status: 'cancelled', billingType: 'one_time', amountCollected: 0, totalPaid: 4650 })
+    expect(creditCell()).toMatch(/-1 lessons/)
+    expect(creditCell()).toMatch(/\$155\.00 short/)
+  })
+
+  it('an active program still shows its credit', () => {
+    renderWith({ status: 'active', billingType: 'one_time', amountCollected: 4650, totalPaid: 4650 })
+    expect(creditCell()).toMatch(/29 lessons/)
+  })
+})

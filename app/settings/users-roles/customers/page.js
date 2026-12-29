@@ -32,6 +32,8 @@ import {
 } from '@/lib/customer-active-filter-chips'
 import CustomerActiveFiltersBar from '@/components/customers/CustomerActiveFiltersBar'
 import { usePurchaseFilterOptions } from '@/lib/hooks/usePurchaseFilterOptions'
+import { useSessionServiceOptions } from '@/lib/hooks/useSessionServiceOptions'
+import { usesSessionServices } from '@/lib/session-filter'
 import { formatReasonLabel, normalizeConditionsForForm } from '@/lib/dynamic-list-normalize'
 import { extractLeadReasonsList } from '@/lib/workflow-normalize'
 import {
@@ -52,6 +54,7 @@ import api from '@/lib/api'
 import { useToast } from '@/components/ui/toast'
 import LocationSelector from '@/components/shared/LocationSelector'
 import CustomerMigrationImportDialog from '@/components/customers/CustomerMigrationImportDialog'
+import { IMPORT_REASON_HEADERS, unmatchedReasonWarning } from '@/lib/import-reason'
 import ConfirmStatusOverrideDialog from '@/components/customers/ConfirmStatusOverrideDialog'
 import { getInitials, formatDate, cn } from '@/lib/utils'
 import { isViewingAllBranches, getBranchQueryParam } from '@/lib/branch-filter'
@@ -78,6 +81,7 @@ const CUSTOMER_CSV_FIELDS = [
   { key: 'country', header: 'country', sample: 'USA' },
   { key: 'credits', header: 'credits', sample: '10' },
   { key: 'joinedDate', header: 'joineddate', sample: '2026-01-01' },
+  { key: 'reason', header: 'reasonfordancing', aliases: IMPORT_REASON_HEADERS, sample: 'Wedding Dance' },
 ]
 
 const EMPTY_FORM = {
@@ -550,6 +554,7 @@ function CustomersPageInner() {
   const purchaseOptions = usePurchaseFilterOptions(
     JSON.stringify(filters?.conditions ?? []).includes('purchase.'),
   )
+  const sessionServices = useSessionServiceOptions(usesSessionServices(filters?.conditions))
   const isFiltered = hasActiveCustomerFilters({
     ...filters,
     search: debouncedSearch,
@@ -569,6 +574,7 @@ function CustomersPageInner() {
           leadReasons,
           eventTypes: purchaseOptions.eventTypes,
           products: purchaseOptions.products,
+          sessionServices,
           search: debouncedSearch,
         },
       ),
@@ -582,6 +588,7 @@ function CustomersPageInner() {
       packages,
       leadReasons,
       purchaseOptions,
+      sessionServices,
       debouncedSearch,
     ],
   )
@@ -879,6 +886,7 @@ function CustomersPageInner() {
       country: c.address?.country || '',
       credits: c.credits ?? 0,
       joinedDate: c.createdAt ? String(c.createdAt).slice(0, 10) : '',
+      reason: c.reason || '',
     }))
   }
 
@@ -887,6 +895,7 @@ function CustomersPageInner() {
     let successCount = 0
     let errorCount = 0
     let firstError = null
+    const created = []
     for (const row of rows) {
       const payload = {
         name: row.name,
@@ -896,6 +905,7 @@ function CustomersPageInner() {
         dateOfBirth: row.dateOfBirth || undefined,
         gender: row.gender || undefined,
         credits: row.credits ? Number(row.credits) || 0 : 0,
+        ...(row.reason ? { importReason: row.reason } : {}),
         address: {
           street: row.street || '',
           city: row.city || '',
@@ -907,13 +917,14 @@ function CustomersPageInner() {
       const result = await api.post('/api/customer', payload)
       if (result.success) {
         successCount += 1
+        created.push(result.data)
       } else {
         errorCount += 1
         if (!firstError) firstError = result.error || 'Unknown error'
       }
     }
     if (successCount > 0) fetchCustomers()
-    return { successCount, errorCount, errorMessage: firstError }
+    return { successCount, errorCount, errorMessage: firstError, warning: unmatchedReasonWarning(created) }
   }
 
   return (

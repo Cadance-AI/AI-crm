@@ -25,6 +25,7 @@ import LeadsDialog from './components/LeadsDialog'
 import OthersContactsPanel from './components/OthersContactsPanel'
 import BulkCreateLeadsDialog from './components/BulkCreateLeadsDialog'
 import ImportExportCsv from '@/components/shared/ImportExportCsv'
+import { IMPORT_REASON_HEADERS, IMPORT_REASON_HINT, unmatchedReasonWarning } from '@/lib/import-reason'
 import LeadsQuickBar from '@/components/leads/LeadsQuickBar'
 import LeadsFilterPanel from '@/components/leads/LeadsFilterPanel'
 import { getLeadAttemptCount } from '@/components/leads/LeadEngagementHistory'
@@ -59,7 +60,7 @@ const LEAD_CSV_FIELDS = [
   { key: 'email', header: 'email', sample: 'john.doe@example.com' },
   { key: 'phoneNumber', header: 'phonenumber', sample: '+1234567890' },
   { key: 'status', header: 'status', sample: 'new' },
-  { key: 'reason', header: 'reason', sample: '' },
+  { key: 'reason', header: 'reason', aliases: IMPORT_REASON_HEADERS, sample: 'Wedding Dance' },
   { key: 'dateOfBirth', header: 'dateofbirth', sample: '1990-01-01' },
   { key: 'gender', header: 'gender', sample: 'male' },
   { key: 'street', header: 'street', sample: '123 Main St' },
@@ -466,7 +467,7 @@ function LeadsPageInner() {
       throw new Error(result.error || 'Failed to import leads')
     }
     refreshLeads()
-    return { successCount: result.data?.length ?? leadsWithOrg.length, errorCount: 0 }
+    return { successCount: result.data?.length ?? leadsWithOrg.length, errorCount: 0, warning: unmatchedReasonWarning(result.data) }
   }
 
   const handleDeleteLead = async (id) => {
@@ -543,6 +544,7 @@ function LeadsPageInner() {
               <ImportExportCsv
                 entityLabel="Lead"
                 fields={LEAD_CSV_FIELDS}
+                importHint={IMPORT_REASON_HINT}
                 getExportRows={handleExportLeads}
                 onImportRows={canWriteLeads ? handleImportLeads : undefined}
                 disabled={isViewingAllBranches() || !canWriteLeads}

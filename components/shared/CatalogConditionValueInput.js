@@ -14,6 +14,8 @@ import { getFieldValueOptions as getLeadFieldValueOptions } from '@/lib/lead-fil
 import { formatFieldDisplayValue } from '@/lib/dynamic-list-normalize'
 import { useLeadStages } from '@/lib/lead-stages'
 import { usePurchaseFilterOptions } from '@/lib/hooks/usePurchaseFilterOptions'
+import { useSessionServiceOptions } from '@/lib/hooks/useSessionServiceOptions'
+import { ANY_SESSION_SERVICE } from '@/lib/session-filter'
 import { REPORT_FILTER_CATALOGS, DASHBOARD_DETAILS_FILTER_CATALOGS } from '@/lib/report-filter-catalogs'
 
 const inputClass =
@@ -44,8 +46,13 @@ export default function CatalogConditionValueInput({
   memberships = [],
   packages = [],
   loadingOptions = false,
+  sessionServices: providedServices = null,
+  sessionTypes = null,
 }) {
   const { stages } = useLeadStages()
+  const isServiceField = entityType === 'customer' && field === 'session.serviceID'
+  const loadedServices = useSessionServiceOptions(isServiceField && !providedServices?.length)
+  const sessionServices = providedServices?.length ? providedServices : loadedServices
   // Event types / products / purchase names are only fetched once such a field is actually shown.
   const { eventTypes, products, purchaseNames, purchaseItemNames } = usePurchaseFilterOptions(
     entityType === 'customer' &&
@@ -142,6 +149,9 @@ export default function CatalogConditionValueInput({
     products,
     purchaseNames,
     purchaseItemNames,
+    sessionServices,
+    sessionTypes,
+    selectedServices: isServiceField ? value : [],
   }
   let labeledOptions = null
   if (def.optionsKey) {
@@ -172,6 +182,28 @@ export default function CatalogConditionValueInput({
     }
   } else if (def.staticOptions) {
     labeledOptions = toOptions(def.staticOptions)
+  }
+
+  if (isServiceField && usesMultiValueOperator(operator)) {
+    const values = Array.isArray(value) ? value : value ? [String(value)] : []
+    const excluding = operator === 'ne' || operator === 'not_in'
+    const options = excluding ? labeledOptions.filter((o) => o.value !== ANY_SESSION_SERVICE) : labeledOptions
+    const handleChange = (next) => {
+      const list = Array.isArray(next) ? next : []
+      if (!excluding && list.length === 0) return onChange([ANY_SESSION_SERVICE])
+      if (!list.includes(ANY_SESSION_SERVICE) || list.length === 1) return onChange(list)
+      // "Any service" and specific services replace each other.
+      onChange(values.includes(ANY_SESSION_SERVICE) ? list.filter((v) => v !== ANY_SESSION_SERVICE) : [ANY_SESSION_SERVICE])
+    }
+    return (
+      <MultiSelectCheckboxDropdown
+        options={options}
+        values={values}
+        onChange={handleChange}
+        placeholder={excluding ? 'Select services to exclude' : 'Any service'}
+        emptyMessage="No services for the selected session types."
+      />
+    )
   }
 
   if (def.inputType === 'multiselect' && usesMultiValueOperator(operator)) {
