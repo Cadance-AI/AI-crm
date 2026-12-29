@@ -24,6 +24,8 @@ import {
   VAPI_ELEVENLABS_SPEED_MIN,
   clampVapiElevenLabsSpeedForUi,
   clampVapiLlmTemperature,
+  remapRetiredVapiLlmId,
+  remapRetiredVapiTtsId,
   vapiLlmLabel,
   vapiLlmSupportsTemperature,
   vapiTtsKeepsPersonaVoice,
@@ -383,7 +385,7 @@ export default function AiAssistTab({
         return matched?.vapiUrl || matched?.url || raw
       })
       setEndCallMessage(full.endCallMessage || DEFAULT_ASSISTANT_OPTIONS.endCallMessage)
-      setLlmModel(full.llmModel || DEFAULT_LLM)
+      setLlmModel(remapRetiredVapiLlmId(full.llmModel || DEFAULT_LLM))
       setTemperature(
         clampVapiLlmTemperature(
           typeof full.temperature === 'number' ? full.temperature : DEFAULT_TEMPERATURE,
@@ -391,7 +393,7 @@ export default function AiAssistTab({
         )
       )
       const savedTts = full.ttsModelId && String(full.ttsModelId).trim()
-      setTtsModelId(savedTts || DEFAULT_VAPI_ELEVENLABS_TTS_MODEL_ID)
+      setTtsModelId(remapRetiredVapiTtsId(savedTts || DEFAULT_VAPI_ELEVENLABS_TTS_MODEL_ID))
       const p = full.persona || {}
       setTtsStability(
         typeof p.stability === 'number' ? p.stability : VAPI_ELEVENLABS_VOICE_DEFAULTS.stability
@@ -491,9 +493,9 @@ export default function AiAssistTab({
           firstMessageMode === 'assistant-speaks-first-with-model-generated-message'
             ? ''
             : String(firstMessage || ''),
-        llmModel: String(llmModel || DEFAULT_LLM),
+        llmModel: remapRetiredVapiLlmId(String(llmModel || DEFAULT_LLM)),
         temperature: clampVapiLlmTemperature(Number(temperature), DEFAULT_TEMPERATURE),
-        ttsModelId: String(ttsModelId || DEFAULT_VAPI_ELEVENLABS_TTS_MODEL_ID),
+        ttsModelId: remapRetiredVapiTtsId(String(ttsModelId || DEFAULT_VAPI_ELEVENLABS_TTS_MODEL_ID)),
         persona: {
           provider: selectedPersona.provider,
           voiceId: selectedPersona.voiceId,
@@ -907,7 +909,7 @@ export default function AiAssistTab({
                     />
                     {!vapiLlmSupportsTemperature(llmModel) && (
                       <p className="text-[11px] text-muted-foreground">
-                        This model ignores temperature (reasoning family).
+                        This model does not use the temperature slider.
                       </p>
                     )}
                   </div>

@@ -67,6 +67,8 @@ export default function BulkCreateLeadsDialog({ open, onClose, onRefresh }) {
         else if (header === 'assignedhumanagent' || header === 'assigned human agent') lead.assignedHumanAgent = value || ''
         else if (header === 'assignedaiagent' || header === 'assigned ai agent') lead.assignedAiAgent = value || ''
         else if (header === 'isescalated' || header === 'is escalated') lead.isEscalated = value?.toLowerCase() === 'true'
+        // Original creation date for leads from an old system (same header the lead export writes).
+        else if (header === 'createdat' || header === 'created at' || header === 'created date') lead.createdAt = value || undefined
       })
 
       if (!lead.name || !lead.phoneNumber || !lead.location) {
@@ -137,10 +139,10 @@ export default function BulkCreateLeadsDialog({ open, onClose, onRefresh }) {
   }
 
   const downloadSampleCSV = () => {
-    const sampleCSV = `name,email,phonenumber,location,stage,reason,dateofbirth,gender,street,city,state,zipcode,country,bookingstatus,assignedhumanagent,assignedaiagent,isescalated
-John Doe,john.doe@example.com,+1234567890,New York,new,wedding_dance,1990-01-01,male,123 Main St,New York,NY,10001,USA,Not Booked,agent1@studio.com,ai-agent-001,false
-Jane Smith,jane.smith@example.com,+1987654321,Los Angeles,engaged,,,female,,,,,,Not Booked,agent2@studio.com,ai-agent-002,false
-Bob Johnson,bob.johnson@example.com,+1555555555,Chicago,pending_payment,,,,,,,,,Booked,agent1@studio.com,,true`
+    const sampleCSV = `name,email,phonenumber,location,stage,reason,dateofbirth,gender,street,city,state,zipcode,country,bookingstatus,assignedhumanagent,assignedaiagent,isescalated,createdat
+John Doe,john.doe@example.com,+1234567890,New York,new,wedding_dance,1990-01-01,male,123 Main St,New York,NY,10001,USA,Not Booked,agent1@studio.com,ai-agent-001,false,2024-03-15
+Jane Smith,jane.smith@example.com,+1987654321,Los Angeles,engaged,,,female,,,,,,Not Booked,agent2@studio.com,ai-agent-002,false,
+Bob Johnson,bob.johnson@example.com,+1555555555,Chicago,pending_payment,,,,,,,,,Booked,agent1@studio.com,,true,`
 
     const blob = new Blob([sampleCSV], { type: 'text/csv;charset=utf-8;' })
     const link = document.createElement('a')
@@ -171,16 +173,16 @@ Bob Johnson,bob.johnson@example.com,+1555555555,Chicago,pending_payment,,,,,,,,,
             <label className="block text-sm font-medium mb-2">CSV Format</label>
             <div className="bg-muted/40 border border-border rounded-lg p-3 text-xs font-mono">
               <div className="text-muted-foreground mb-2">Required columns: name, phonenumber, location</div>
-              <div className="text-muted-foreground">Optional columns: email, stage, reason, dateofbirth, gender, street, city, state, zipcode, country, bookingstatus, assignedhumanagent, assignedaiagent, isescalated</div>
+              <div className="text-muted-foreground">Optional columns: email, stage, reason, dateofbirth, gender, street, city, state, zipcode, country, bookingstatus, assignedhumanagent, assignedaiagent, isescalated, createdat (YYYY-MM-DD, for leads from your old system; blank = today)</div>
             </div>
           </div>
 
           <div>
             <label className="block text-sm font-medium mb-2">Example CSV</label>
             <div className="bg-muted/40 border border-border rounded-lg p-3 text-xs font-mono whitespace-pre-wrap">
-{`name,email,phonenumber,location,stage,dateofbirth,gender
-John Doe,john@example.com,+1234567890,New York,new,1990-01-01,male
-Jane Smith,jane@example.com,+1987654321,Los Angeles,engaged,,female`}
+{`name,email,phonenumber,location,stage,dateofbirth,gender,createdat
+John Doe,john@example.com,+1234567890,New York,new,1990-01-01,male,2024-03-15
+Jane Smith,jane@example.com,+1987654321,Los Angeles,engaged,,female,`}
             </div>
           </div>
 

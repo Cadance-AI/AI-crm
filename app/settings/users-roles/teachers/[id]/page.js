@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import LoadingSpinner from "@/components/shared/LoadingSpinner";
 import api from "@/lib/api";
 import { getInitials } from "@/lib/utils";
+import { bookedNames, bookedPeople } from "@/lib/classAttendance";
 import { toStudioLocalDate, formatStudioDate } from "@/lib/studioLocalDate";
 import { getStudioTimezone } from "@/lib/studioTimezone";
 
@@ -86,18 +87,22 @@ function StudentRow({ customer, sessions, lastDate }) {
 }
 
 function StudentsTab({ events, type }) {
-  // Aggregate unique customers from these events
+  // Aggregate unique people from these events (a couple on one account is two)
   const customerMap = new Map(); // id -> { customer, sessions, lastDate }
 
   events.forEach((ev) => {
-    const customers = Array.isArray(ev.customerIDs) ? ev.customerIDs : [];
-    customers.forEach((c) => {
-      const id = String(c?._id ?? c);
+    const emails = new Map((ev.customerIDs || []).map((c) => [String(c?._id ?? c), c?.email]));
+    bookedPeople(ev).forEach((person) => {
+      const id = person.id;
       const existing = customerMap.get(id);
       const evDate = new Date(ev.startDateTime);
       if (!existing) {
         customerMap.set(id, {
-          customer: typeof c === "object" ? c : { _id: id },
+          customer: {
+            _id: id,
+            name: person.name,
+            email: person.memberID ? null : emails.get(id),
+          },
           sessions: 1,
           lastDate: evDate,
         });
@@ -154,10 +159,7 @@ function SessionsTab({ events }) {
         // Shifted onto the studio's wall clock — the row reads its parts with local getters.
         const date = toStudioLocalDate(new Date(ev.startDateTime), getStudioTimezone());
         const end = ev.endDateTime ? toStudioLocalDate(new Date(ev.endDateTime), getStudioTimezone()) : null;
-        const customers = Array.isArray(ev.customerIDs) ? ev.customerIDs : [];
-        const names = customers
-          .map((c) => (typeof c === "object" ? c.name : null))
-          .filter(Boolean);
+        const names = bookedNames(ev);
 
         return (
           <div
@@ -293,15 +295,11 @@ export default function TeacherProfilePage() {
   }
 
   const uniquePrivate = new Set(
-    privateEvents.flatMap((ev) =>
-      (ev.customerIDs || []).map((c) => String(c?._id ?? c)),
-    ),
+    privateEvents.flatMap((ev) => bookedPeople(ev).map((person) => person.id)),
   ).size;
 
   const uniqueGroup = new Set(
-    groupEvents.flatMap((ev) =>
-      (ev.customerIDs || []).map((c) => String(c?._id ?? c)),
-    ),
+    groupEvents.flatMap((ev) => bookedPeople(ev).map((person) => person.id)),
   ).size;
 
   return (

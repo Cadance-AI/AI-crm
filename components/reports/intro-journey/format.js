@@ -42,3 +42,21 @@ export function withMoneyFormat(columns, tz) {
     return c
   })
 }
+
+/**
+ * What a program step says when no teacher has taught a lesson on it yet. A booked
+ * lesson has already left "left to schedule", so say how many are on the calendar.
+ */
+export function untaughtLabel(step) {
+  const types = step.lessonsRemaining?.byType || []
+  const sum = (key) => types.reduce((n, t) => n + (Number(t[key]) || 0), 0)
+  const scheduled = sum('scheduled')
+  const parts = []
+  // Completed without a teacher: imported lessons, or charged no-shows and late cancellations.
+  if (!sum('completed')) parts.push(scheduled ? 'No completed lessons yet' : 'No lessons scheduled yet')
+  if (scheduled) parts.push(`${scheduled} scheduled`)
+  const teacher = step.teachers?.[0]?.teacherName
+  if (teacher) parts.push(`assigned to ${teacher}`)
+  const text = parts.join(' · ')
+  return text.charAt(0).toUpperCase() + text.slice(1)
+}

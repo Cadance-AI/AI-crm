@@ -2,7 +2,7 @@
 
 Living log of the group-classes work: what was built, why, and what's left.
 Covers **both repos** — `AI-crm` (frontend) and `DanceStudio-CRM-Backend` (backend).
-
+//
 | | |
 |---|---|
 | Last updated | 2026-11-02 |

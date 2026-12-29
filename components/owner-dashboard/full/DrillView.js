@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { ChevronRight, Download } from 'lucide-react'
 import api from '@/lib/api'
 import { rangeQuery } from '@/lib/hooks/useAnalyticsOverview'
-import { formatDate } from '@/lib/utils'
+import { formatDate, formatLessonDate } from '@/lib/utils'
 import { money, num } from './chrome'
 
 const LEVELS = [
@@ -29,6 +29,8 @@ export default function DrillView({ kind, range }) {
   const [state, setState] = useState({ loading: true, error: null, data: null })
   const isSales = kind === 'sales'
   const fmt = (v) => (isSales ? money(v) : num(v))
+  // Sales can carry date-only values; lessons never do.
+  const fmtDate = isSales ? formatDate : formatLessonDate
 
   const load = useCallback(async () => {
     setState((s) => ({ ...s, loading: true, error: null }))
@@ -59,7 +61,7 @@ export default function DrillView({ kind, range }) {
     const head = level === 'lines' ? ['Date', 'Detail', isSales ? 'Net sales' : 'Lessons'] : [LEVELS.find((l) => l.id === level)?.label, 'Records', isSales ? 'Net sales' : 'Lessons']
     const lines = [head.map(csvEscape).join(',')]
     for (const r of data.rows) {
-      lines.push((level === 'lines' ? [formatDate(r.date) || '', r.label, r.value] : [r.name, r.count, r.value]).map(csvEscape).join(','))
+      lines.push((level === 'lines' ? [fmtDate(r.date) || '', r.label, r.value] : [r.name, r.count, r.value]).map(csvEscape).join(','))
     }
     const blob = new Blob([`﻿${lines.join('\n')}`], { type: 'text/csv;charset=utf-8' })
     const url = URL.createObjectURL(blob)
@@ -134,7 +136,7 @@ export default function DrillView({ kind, range }) {
               {data.rows.map((r, i) =>
                 level === 'lines' ? (
                   <tr key={i} className="border-t border-border/60 text-[13.5px]">
-                    <td className="px-4 py-2.5">{formatDate(r.date) || '—'}</td>
+                    <td className="px-4 py-2.5">{fmtDate(r.date) || '—'}</td>
                     <td className="px-4 py-2.5">{r.label}</td>
                     <td className="px-4 py-2.5 text-right font-semibold">{fmt(r.value)}</td>
                   </tr>

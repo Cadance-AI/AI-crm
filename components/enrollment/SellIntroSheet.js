@@ -44,6 +44,11 @@ function sessionKey(s) {
   return String(s.sessionID || s._id || '')
 }
 
+/** Names of the people on a lead/customer account besides the account holder. */
+function memberNames(person) {
+  return [...new Set((person?.members || []).map((m) => String(m?.name || '').trim()).filter(Boolean))]
+}
+
 function money(n) {
   const value = Number(n)
   if (!Number.isFinite(value)) return '0'
@@ -95,6 +100,8 @@ export default function SellIntroSheet({ open, onClose, onSuccess }) {
   const [sessionsLoading, setSessionsLoading] = useState(false)
   const [selectedScheduleID, setSelectedScheduleID] = useState('')
   const [selectedSessionID, setSelectedSessionID] = useState('')
+  // Members coming to the group class with the buyer. Each one is another drop-in.
+  const [groupGuests, setGroupGuests] = useState([])
   const [method, setMethod] = useState('link')
   const [channel, setChannel] = useState('sms')
   const [deviceID, setDeviceID] = useState('')
@@ -288,7 +295,21 @@ export default function SellIntroSheet({ open, onClose, onSuccess }) {
             phoneNumber: lead.phoneNumber || null,
             email: lead.email || null,
             stage: lead.stage || null,
+            name: lead.name || '',
+            members: memberNames(lead),
           })
+        }
+      }
+      // A converted lead's members live on the customer now; staff may have edited them there.
+      const customerMembers = new Map(
+        (customersRes?.success && Array.isArray(customersRes.data) ? customersRes.data : []).map((c) => [
+          String(c._id ?? c.id),
+          memberNames(c),
+        ]),
+      )
+      for (const option of options) {
+        if (option.customerID && customerMembers.has(option.customerID)) {
+          option.members = customerMembers.get(option.customerID)
         }
       }
 
@@ -312,6 +333,8 @@ export default function SellIntroSheet({ open, onClose, onSuccess }) {
             phoneNumber: cust.phoneNumber || null,
             email: cust.email || null,
             stage: null,
+            name: cust.name || '',
+            members: memberNames(cust),
           })
         }
       }
@@ -424,8 +447,17 @@ export default function SellIntroSheet({ open, onClose, onSuccess }) {
     }
   }, [method, walletCustomerID])
 
+  // Everyone on the account comes by default; staff untick anyone who isn't.
+  useEffect(() => {
+    setGroupGuests(selectedContact?.members || [])
+  }, [selectedContact])
+
+  // Group classes are priced per person: the buyer plus each member coming.
+  const groupSeats = 1 + groupGuests.length
   const salePrice =
-    saleKind === 'group' ? Number(selectedGroupClass?.price) || 0 : Number(selectedIntro?.price) || 0
+    saleKind === 'group'
+      ? (Number(selectedGroupClass?.price) || 0) * groupSeats
+      : Number(selectedIntro?.price) || 0
   const walletProblem =
     method !== 'wallet'
       ? null
@@ -499,6 +531,7 @@ export default function SellIntroSheet({ open, onClose, onSuccess }) {
     const body = {
       classSessionID: sessionKey(selectedSession),
       method,
+      ...(groupGuests.length ? { guestNames: groupGuests } : {}),
       ...(selectedContact.leadID ? { leadID: selectedContact.leadID } : {}),
       ...(selectedContact.customerID ? { customerID: selectedContact.customerID } : {}),
       ...(method === 'link' ? { channel } : {}),
@@ -879,7 +912,7 @@ export default function SellIntroSheet({ open, onClose, onSuccess }) {
                               </span>
                             </div>
                             <span className="text-[12px] font-semibold shrink-0 ml-2">
-                              {groupClass.price ? `$${money(groupClass.price)}` : 'No price'}
+                              {groupClass.price ? `$${money(groupClass.price)} / person` : 'No price'}
                             </span>
                           </button>
                         )
@@ -931,6 +964,36 @@ export default function SellIntroSheet({ open, onClose, onSuccess }) {
                           })}
                           </div>
                         )}
+                      </div>
+                    )}
+                    {selectedGroupClass && (selectedContact?.members?.length || 0) > 0 && (
+                      <div className="space-y-1.5 border-t border-border pt-2">
+                        <p className="text-[11px] font-medium text-muted-foreground">Who&apos;s coming</p>
+                        <label className="flex items-center gap-2 text-[12px] text-muted-foreground">
+                          <input type="checkbox" checked disabled className="h-3.5 w-3.5" />
+                          {selectedContact.name || 'Buyer'} (buyer)
+                        </label>
+                        {selectedContact.members.map((name) => (
+                          <label key={name} className="flex items-center gap-2 text-[12px] cursor-pointer">
+                            <input
+                              type="checkbox"
+                              className="h-3.5 w-3.5 accent-[var(--studio-primary)]"
+                              checked={groupGuests.includes(name)}
+                              onChange={(e) =>
+                                setGroupGuests((prev) =>
+                                  e.target.checked ? [...prev, name] : prev.filter((n) => n !== name),
+                                )
+                              }
+                            />
+                            {name}
+                          </label>
+                        ))}
+                        <p className="text-[12px] font-semibold">
+                          Total ${money(salePrice)}
+                          <span className="ml-1 font-normal text-muted-foreground">
+                            ({groupSeats} {groupSeats === 1 ? 'person' : 'people'} × ${money(selectedGroupClass.price)})
+                          </span>
+                        </p>
                       </div>
                     )}
                   </>

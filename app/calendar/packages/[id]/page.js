@@ -13,6 +13,7 @@ import { toast } from '@/components/ui/toast'
 import GlobalLoader from '@/components/shared/GlobalLoader'
 import LocationSelector from '@/components/shared/LocationSelector'
 import { cn } from '@/lib/utils'
+import { bookedNames } from '@/lib/classAttendance'
 import { formatStudioTime, formatStudioDate } from '@/lib/studioLocalDate'
 
 const EVENT_STATUS_COLORS = {
@@ -862,7 +863,7 @@ export default function PackageEditPage() {
                           </div>
                         </td>
                         <td className="py-3 px-4 text-[12px] text-muted-foreground">
-                          {ev.customerIDs?.map((c) => c.name || c.email).filter(Boolean).join(', ') || '—'}
+                          {bookedNames(ev).join(', ') || '—'}
                         </td>
                         <td className="py-3 px-4 text-[12px] text-muted-foreground">{ev.teacherID?.name || '—'}</td>
                         <td className="py-3 px-4">

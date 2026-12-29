@@ -37,7 +37,7 @@ import ToDoDialog from '@/app/calendar/todos/components/ToDoDialog'
 import {
   ProductsTab, EventTypesTab, SavedTemplatesTab, CreateEventPurchaseDialog,
 } from './components/EventsPurchases'
-import AddPackagesToStudioDialog from './components/AddPackagesToStudioDialog'
+import { AddToStudioButton } from './components/AddToStudioDialog'
 
 const ROWS_PER_PAGE = 10
 
@@ -404,6 +404,13 @@ function ServicesTab() {
           <span className="inline-flex items-center rounded-md px-2 py-0.5 text-xs font-medium text-brand bg-background border border-border">
             {totalCount} {totalCount === 1 ? 'service' : 'services'}
           </span>
+          <AddToStudioButton
+            selectedIds={selectedIds}
+            endpoint="/api/calendar-service/bulk-add-location"
+            noun={['service', 'services']}
+            description="The services stay at their current studios too. A service is skipped if the studio already has a different service with the same code."
+            onDone={() => loadServices(currentPage, searchQuery, serviceType)}
+          />
           <Button
             className="h-9 px-4 rounded-lg bg-brand hover:bg-brand-dark text-brand-foreground text-sm font-medium gap-2 shrink-0"
             onClick={() => { setDuplicatingService(false); setEditingService(null); setDialogOpen(true) }}
@@ -639,9 +646,6 @@ function PackagesTab() {
   const [searchQuery, setSearchQuery] = useState(persisted.searchQuery || '')
   const [loading, setLoading] = useState(true)
   const [selectedIds, setSelectedIds] = useState([])
-  const [addToStudioOpen, setAddToStudioOpen] = useState(false)
-  // The dialog keeps its own copy: the list reload after adding clears the selection.
-  const [addToStudioIds, setAddToStudioIds] = useState([])
 
   const [pageSize, setPageSize] = useState(persisted.pageSize || ROWS_PER_PAGE)
   const totalPages = Math.max(1, Math.ceil(totalCount / pageSize))
@@ -728,15 +732,15 @@ function PackagesTab() {
           <span className="inline-flex items-center rounded-md px-2 py-0.5 text-xs font-medium text-brand bg-background border border-border">
             {totalCount} {totalCount === 1 ? 'package' : 'packages'}
           </span>
-          {selectedIds.length > 0 && (
-            <Button
-              variant="outline"
-              className="h-9 px-4 rounded-lg text-sm font-medium shrink-0"
-              onClick={() => { setAddToStudioIds(selectedIds); setAddToStudioOpen(true) }}
-            >
-              Add {selectedIds.length} to studio
-            </Button>
-          )}
+          <AddToStudioButton
+            selectedIds={selectedIds}
+            endpoint="/api/package/bulk-add-location"
+            idsKey="packageIDs"
+            noun={['package', 'packages']}
+            description="The packages stay at their current studios too. Any service in them that the studio doesn't offer yet is added to it, so the lessons can be booked there."
+            alsoAddedLabel="Services"
+            onDone={() => loadPackages(currentPage, searchQuery)}
+          />
           <Button
             className="h-9 px-4 rounded-lg bg-brand hover:bg-brand-dark text-brand-foreground text-sm font-medium gap-2 shrink-0"
             onClick={() => router.push('/calendar/packages/new')}
@@ -799,12 +803,6 @@ function PackagesTab() {
           setCurrentPage={setCurrentPage}
         />
       </div>
-      <AddPackagesToStudioDialog
-        open={addToStudioOpen}
-        packageIDs={addToStudioIds}
-        onClose={() => setAddToStudioOpen(false)}
-        onDone={() => loadPackages(currentPage, searchQuery)}
-      />
     </div>
   )
 }
@@ -944,6 +942,14 @@ function MembershipsTab() {
           <span className="inline-flex items-center rounded-md px-2 py-0.5 text-xs font-medium text-brand bg-background border border-border">
             {totalCount} {totalCount === 1 ? 'membership' : 'memberships'}
           </span>
+          <AddToStudioButton
+            selectedIds={selectedIds}
+            endpoint="/api/membership/bulk-add-location"
+            noun={['membership', 'memberships']}
+            description="The memberships stay at their current studios too. Any service in them that the studio doesn't offer yet is added to it."
+            alsoAddedLabel="Services"
+            onDone={() => loadMemberships(currentPage, searchQuery)}
+          />
           <Button
             className="h-9 px-4 rounded-lg bg-brand hover:bg-brand-dark text-brand-foreground text-sm font-medium gap-2 shrink-0"
             onClick={() => router.push('/calendar/memberships/new')}
@@ -1082,6 +1088,12 @@ function ToDosTab() {
           <span className="inline-flex items-center rounded-md px-2 py-0.5 text-xs font-medium text-brand bg-background border border-border">
             {totalCount} {totalCount === 1 ? 'to-do' : 'to-dos'}
           </span>
+          <AddToStudioButton
+            selectedIds={selectedIds}
+            endpoint="/api/todo/bulk-add-location"
+            noun={['to-do', 'to-dos']}
+            onDone={() => loadTodos(currentPage, searchQuery)}
+          />
           <Button
             className="h-9 px-4 rounded-lg bg-brand hover:bg-brand-dark text-brand-foreground text-sm font-medium gap-2 shrink-0"
             onClick={() => { setEditingTodo(null); setDialogOpen(true) }}
