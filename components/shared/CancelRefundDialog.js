@@ -177,11 +177,19 @@ export default function CancelRefundDialog({
                 <span>{money(s.usedValue)}</span>
               </div>
             ))}
+            {quote.carriedBalance > 0 && (
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Earlier balance carried over at import</span>
+                <span>{money(quote.carriedBalance)}</span>
+              </div>
+            )}
             <div className="flex justify-between font-medium text-foreground border-t border-border pt-1">
               <span>Fair refund</span><span>{money(quote.suggestedRefund)}</span>
             </div>
             {quote.owedForUsed > 0 && (
-              <p className="text-amber-600">Student has used {money(quote.owedForUsed)} more than they paid; this stays owed.</p>
+              <p className="text-amber-600">{quote.carriedBalance > 0
+                ? <>{money(quote.owedForUsed)} of the above is not paid yet; this stays owed.</>
+                : <>Student has used {money(quote.owedForUsed)} more than they paid; this stays owed.</>}</p>
             )}
             {quote.collected > quote.refundable && (
               <p className="text-muted-foreground">Only {money(quote.refundable)} was paid in Cadance and can be refunded here.</p>

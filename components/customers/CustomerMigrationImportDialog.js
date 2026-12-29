@@ -23,6 +23,7 @@ import {
   rowCustomerKey,
   preflightCheck,
   computeSheetTotals,
+  describeSkippedRows,
   downloadSampleCsv,
   downloadUniversalSampleCsv,
   downloadSampleXlsx,
@@ -317,7 +318,7 @@ export default function CustomerMigrationImportDialog({
       // with errors" means 3 distinct rows, not 3 messages for fewer rows.
       const backendRows = new Set((results.rowErrors || []).map((e) => `${e.sheet}:${e.rowIndex}`))
       const uniquePreflightErrors = preflightErrors.filter((e) => !backendRows.has(`${e.sheet}:${e.rowIndex}`))
-      setPreview({ ...results, rowErrors: [...uniquePreflightErrors, ...(results.rowErrors || [])] })
+      setPreview({ ...results, skippedRows: describeSkippedRows(results.rowErrors, parsed), rowErrors: [...uniquePreflightErrors, ...(results.rowErrors || [])] })
       setTrialSelectedIDs(suggestTrialCustomers(parsed.customers || [], parsed.enrollments || [], parsed.payments || [], 10))
       setStep(STEPS.PREVIEW)
     } catch (err) {
@@ -358,9 +359,12 @@ export default function CustomerMigrationImportDialog({
         // same as the payments filter below.
         (preview?.rowErrors || []).filter((e) => e.sheet === 'enrollments' && e.severity !== 'warning').map((e) => e.rowIndex),
       )
+      // One bad line keeps its whole package out, so drop the package's other lines too.
+      const packageKey = (row) => `${rowCustomerKey(row)}||${String(row.programName || '').trim().toLowerCase().replace(/\s+/g, ' ')}`
+      const invalidPackages = new Set((parsed.enrollments || []).filter((_, i) => invalidEnrollmentRows.has(i)).map(packageKey))
       const enrollmentsForTotals = isSubset
         ? payload.enrollments
-        : (parsed.enrollments || []).filter((_, i) => !invalidEnrollmentRows.has(i))
+        : (parsed.enrollments || []).filter((row) => !invalidPackages.has(packageKey(row)))
       const invalidPaymentRows = new Set(
         (preview?.rowErrors || []).filter((e) => e.sheet === 'payments' && e.severity !== 'warning').map((e) => e.rowIndex),
       )
@@ -394,7 +398,13 @@ export default function CustomerMigrationImportDialog({
         toast.error({ title: 'Import failed', message: res.error || 'Unable to reach the server' })
         return
       }
-      const result = res.data
+      const result = { ...res.data, skippedRows: describeSkippedRows(res.data.rowErrors, payload) }
+      if (result.skippedRows.length) {
+        toast.error({
+          title: `${result.skippedRows.length} row(s) were NOT imported`,
+          message: 'They are listed on this screen with the reason. Correct the file and upload it again.',
+        })
+      }
 
       if (isTrial) {
         setTrialResult(result)
@@ -812,6 +822,7 @@ export default function CustomerMigrationImportDialog({
                 <Stat label="New services" value={preview.servicesCreated} />
                 <Stat label="Rows with errors" value={blockingErrorCount} warn={blockingErrorCount > 0} />
               </div>
+              <SkippedRowsAlert rows={preview.skippedRows} title={(n) => `${n} row${n > 1 ? 's' : ''} will NOT be imported`} />
               {(parsed?.services?.length > 0 || parsed?.memberships?.length > 0 || parsed?.lessons?.length > 0 || parsed?.payments?.length > 0) && (
                 <div className="grid grid-cols-3 gap-3 text-sm">
                   <Stat label="Service rows" value={parsed?.services?.length || 0} />
@@ -968,7 +979,7 @@ export default function CustomerMigrationImportDialog({
                   </div>
                   {totalsEntered && totalsMismatches.length > 0 && (
                     <div className="space-y-1.5">
-                      <p className="text-xs text-danger font-medium">
+                      <p className="text-xs text-destructive font-medium">
                         {totalsMismatches.length} number{totalsMismatches.length > 1 ? 's' : ''} don't match. Fix the rows above, or type a reason to override (audited):
                       </p>
                       <input
@@ -990,15 +1001,21 @@ export default function CustomerMigrationImportDialog({
 
           {step === STEPS.TRIAL_REVIEW && trialResult && (
             <div className="space-y-4 py-4">
+              <SkippedRowsAlert rows={trialResult.skippedRows} />
               <div className="flex items-center gap-2 text-sm text-success">
                 <CheckCircle2 className="h-4 w-4" />
-                Test batch imported — open each profile and check every number by hand
+                {trialResult.skippedRows?.length ? 'The other rows in the test batch were imported' : 'Test batch imported'} — open each profile and check every number by hand
               </div>
               <div className="grid grid-cols-3 gap-3 text-sm">
                 <Stat label="New customers" value={trialResult.customersCreated} />
                 <Stat label="Matched existing" value={trialResult.customersMatched} />
                 <Stat label="Enrollments created" value={trialResult.enrollmentsCreated} />
               </div>
+              {trialResult.enrollmentsSkipped > 0 && (
+                <p className="text-xs text-muted-foreground">
+                  {trialResult.enrollmentsSkipped} enrollment(s) were already imported earlier and left unchanged.
+                </p>
+              )}
               {(trialResult.rowErrors || []).length > 0 && (
                 <div className="border border-border rounded-lg max-h-48 overflow-y-auto">
                   <table className="w-full text-xs">
@@ -1061,9 +1078,10 @@ export default function CustomerMigrationImportDialog({
 
           {step === STEPS.DONE && commitResult && (
             <div className="space-y-4 py-4">
+              <SkippedRowsAlert rows={commitResult.skippedRows} />
               <div className="flex items-center gap-2 text-sm text-success">
                 <CheckCircle2 className="h-4 w-4" />
-                Import completed
+                {commitResult.skippedRows?.length ? 'The other rows were imported' : 'Import completed'}
               </div>
               <div className="grid grid-cols-3 gap-3 text-sm">
                 <Stat label="New customers" value={commitResult.customersCreated} />
@@ -1116,9 +1134,9 @@ export default function CustomerMigrationImportDialog({
                           const isMatch =
                             sheet &&
                             crm.sessionsRemaining === sheet.sessionsRemaining &&
-                            crm.contractedValue === sheet.contractedValue &&
-                            crm.cashCollected === sheet.cashCollected &&
-                            crm.balanceDue === sheet.balanceDue
+                            Math.abs(crm.contractedValue - sheet.contractedValue) < 0.005 &&
+                            Math.abs(crm.cashCollected - sheet.cashCollected) < 0.005 &&
+                            Math.abs(crm.balanceDue - sheet.balanceDue) < 0.005
                           return (
                             <tr key={i} className="border-t border-border">
                               <td className="px-3 py-1.5">{crm.locationName}</td>
@@ -1223,6 +1241,30 @@ export default function CustomerMigrationImportDialog({
         </DialogContent>
       </Dialog>
     </>
+  )
+}
+
+/** Rows left out of the import, by person and program. Renders nothing when there are none. */
+function SkippedRowsAlert({ rows, title = (n) => `${n} row${n > 1 ? 's were' : ' was'} NOT imported` }) {
+  if (!rows?.length) return null
+  return (
+    <div role="alert" className="border border-destructive bg-destructive/10 rounded-lg p-3 space-y-2">
+      <p className="flex items-center gap-2 text-sm font-semibold text-destructive">
+        <AlertTriangle className="h-4 w-4 shrink-0" />
+        {title(rows.length)}
+      </p>
+      <ul className="max-h-48 overflow-y-auto space-y-1.5 text-xs">
+        {rows.map((r) => (
+          <li key={r.id}>
+            <span className="font-medium">{[r.who, r.what].filter(Boolean).join(' · ')}</span>
+            <span className="text-muted-foreground"> — {r.message}</span>
+          </li>
+        ))}
+      </ul>
+      <p className="text-xs text-muted-foreground">
+        Correct these in the file and upload it again. Packages that already imported won&apos;t be duplicated.
+      </p>
+    </div>
   )
 }
 
