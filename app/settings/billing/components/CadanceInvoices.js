@@ -5,6 +5,7 @@ import { Download, FileText } from 'lucide-react'
 import api, { getApiBaseUrl } from '@/lib/api'
 import { getEffectiveBranch, getToken } from '@/lib/auth'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
+import { nameCaseClass } from '@/lib/displayName'
 import { formatMoney } from './billingData'
 import { TableSkeleton } from './BillingSkeletons'
 
@@ -250,7 +251,7 @@ function InvoiceRows({ invoice, expanded, onToggle, onDownload, downloading, car
         </td>
         <td className="px-3 py-2.5 text-[#516f90]">{formatDate(invoice.issuedAt, zone)}</td>
         <td className="px-3 py-2.5 text-[#33475b]">{TYPE_LABELS[invoice.type] || invoice.type}</td>
-        <td className="px-3 py-2.5 capitalize text-[#33475b]">{invoice.locationName || (invoice.type === 'overage' || invoice.type === 'final_usage' ? 'All locations' : '—')}</td>
+        <td className={`px-3 py-2.5 text-[#33475b] ${nameCaseClass(invoice.locationName)}`}>{invoice.locationName || (invoice.type === 'overage' || invoice.type === 'final_usage' ? 'All locations' : '—')}</td>
         <td className="px-3 py-2.5 text-[#516f90]">{periodText(invoice)}</td>
         <td className="px-3 py-2.5 text-[#33475b]">{formatMoney(invoice.tax || 0, { cents: true })}</td>
         <td className={`px-3 py-2.5 text-right font-medium ${invoice.total < 0 ? 'text-emerald-700' : 'text-[#33475b]'}`}>

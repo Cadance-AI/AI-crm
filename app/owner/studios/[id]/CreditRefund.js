@@ -2,9 +2,19 @@
 
 import { useEffect, useState } from 'react'
 import { ownerApi } from '@/lib/ownerApi'
+import { displayName } from '@/lib/displayName'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { SectionLabel } from '@/components/dashboard/widgets/shared'
 import { ownerCardClass } from '../../components/Skeletons'
+
+const count = (value) => Number(value || 0).toLocaleString()
+
+function usageText({ sms, calls }) {
+  const parts = []
+  if (sms) parts.push(`SMS ${count(sms.used)} / ${count(sms.limit)}`)
+  if (calls?.limit != null) parts.push(`Calls ${count(calls.used)} / ${count(calls.limit)} minutes`)
+  return parts.join(' · ')
+}
 
 export default function CreditRefund({ studioId, studioName, locations = [] }) {
   const [account, setAccount] = useState(null)
@@ -19,9 +29,9 @@ export default function CreditRefund({ studioId, studioName, locations = [] }) {
 
   const load = () => {
     ownerApi.get(`/api/owner/studios/${studioId}/credits`).then((res) => {
-      if (res.success) setAccount(res.data)
+      if (res.success) setAccount(res.data || null)
       else setError(res.error || 'Could not load credits')
-    })
+    }).catch(() => setError('Could not load credits'))
   }
 
   useEffect(() => {
@@ -30,8 +40,9 @@ export default function CreditRefund({ studioId, studioName, locations = [] }) {
 
   const smsCount = sms === '' ? 0 : Number(sms)
   const minuteCount = minutes === '' ? 0 : Number(minutes)
-  const studioNames = new Map(locations.map((location) => [String(location._id), location.name]))
-  const recentRefunds = (account?.credits || []).filter(
+  const studioNames = new Map(locations.map((location) => [String(location._id), displayName(location.name)]))
+  const studioUsage = Array.isArray(account?.locations) ? account.locations : []
+  const recentRefunds = (Array.isArray(account?.credits) ? account.credits : []).filter(
     (row) => row.source === 'owner_refund' && row.locationID && studioNames.has(String(row.locationID)),
   )
 
@@ -51,24 +62,21 @@ export default function CreditRefund({ studioId, studioName, locations = [] }) {
         >
           <option value="">Choose a studio</option>
           {locations.map((location) => (
-            <option key={String(location._id)} value={String(location._id)}>{location.name}</option>
+            <option key={String(location._id)} value={String(location._id)}>{displayName(location.name)}</option>
           ))}
         </select>
       </label>
-      {account ? (
+      {studioUsage.length || account?.sms ? (
         <div className="mt-3 space-y-1 text-sm text-foreground">
-          {(account.locations || []).map((row) => (
+          {studioUsage.map((row) => (
             <p key={String(row.locationID)}>
-              {row.name}: SMS {row.sms.used.toLocaleString()} / {row.sms.limit.toLocaleString()}
-              {row.calls.limit != null ? ` · Calls ${row.calls.used.toLocaleString()} / ${row.calls.limit.toLocaleString()} minutes` : ''}
+              {displayName(row.name) || 'Studio'}: {usageText(row) || 'No usage yet'}
             </p>
           ))}
-          {!account.locations?.length ? (
+          {!studioUsage.length ? (
             <p>
-              SMS {account.sms.used.toLocaleString()} / {account.sms.limit.toLocaleString()}
-              {account.calls.limit != null
-                ? ` · Calls ${account.calls.used.toLocaleString()} / ${account.calls.limit.toLocaleString()} minutes`
-                : ' · Trial call limit is AI minutes only'}
+              {usageText(account)}
+              {account.calls?.limit == null ? ' · Trial call limit is AI minutes only' : ''}
             </p>
           ) : null}
         </div>
@@ -142,7 +150,7 @@ export default function CreditRefund({ studioId, studioName, locations = [] }) {
           <ul className="mt-2 space-y-1 text-sm text-muted-foreground">
             {recentRefunds.slice(0, 8).map((row) => (
               <li key={row.id}>
-                {row.quantity.toLocaleString()} {row.kind === 'sms' ? 'SMS segments' : 'call minutes'}
+                {count(row.quantity)} {row.kind === 'sms' ? 'SMS segments' : 'call minutes'}
                 {' · '}
                 {studioNames.get(String(row.locationID))}
                 {row.reason ? ` · ${row.reason}` : ''}
@@ -155,7 +163,7 @@ export default function CreditRefund({ studioId, studioName, locations = [] }) {
       <ConfirmDialog
         open={confirm}
         title="Refund these credits?"
-        description={`${smsCount ? `${smsCount.toLocaleString()} SMS segments` : ''}${smsCount && minuteCount ? ' and ' : ''}${minuteCount ? `${minuteCount.toLocaleString()} call minutes` : ''} will be added to ${locations.find((location) => String(location._id) === String(locationID))?.name || 'the selected studio'} for the current cycle and expire when it ends. Other studios cannot use them.`}
+        description={`${smsCount ? `${smsCount.toLocaleString()} SMS segments` : ''}${smsCount && minuteCount ? ' and ' : ''}${minuteCount ? `${minuteCount.toLocaleString()} call minutes` : ''} will be added to ${studioNames.get(String(locationID)) || 'the selected studio'} for the current cycle and expire when it ends. Other studios cannot use them.`}
         warnings={['This does not change any invoice total.']}
         confirmLabel="Refund credits"
         busy={busy}
@@ -167,7 +175,7 @@ export default function CreditRefund({ studioId, studioName, locations = [] }) {
             reason: reason.trim(),
             requestID: crypto.randomUUID(),
             locationID,
-          })
+          }).catch(() => ({ success: false }))
           setBusy(false)
           setConfirm(false)
           if (!res.success) {

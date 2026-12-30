@@ -2,6 +2,7 @@
 
 import { Fragment, useState } from 'react'
 import { ChevronDown, ChevronRight } from 'lucide-react'
+import { nameCaseClass } from '@/lib/displayName'
 import { CORE, KIRA, formatMoney } from './billingData'
 import { activityFor, averageCall } from './usageDetails'
 import { Bone, StatsSkeleton, TableSkeleton } from './BillingSkeletons'
@@ -208,7 +209,7 @@ export default function LocationBillingList({
                       type="button"
                       onClick={() => setOpen(open === String(term.locationID) ? null : String(term.locationID))}
                       aria-expanded={open === String(term.locationID)}
-                      className="flex items-center gap-1 text-left capitalize hover:underline"
+                      className={`flex items-center gap-1 text-left hover:underline ${nameCaseClass(term.name)}`}
                     >
                       {open === String(term.locationID) ? <ChevronDown className="h-4 w-4 shrink-0" /> : <ChevronRight className="h-4 w-4 shrink-0" />}
                       <span>{term.name || 'Location'}</span>

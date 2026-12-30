@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { CreditCard } from 'lucide-react'
 import api from '@/lib/api'
+import { displayName, nameCaseClass } from '@/lib/displayName'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { formatMoney } from './billingData'
 import { CardSkeleton } from './BillingSkeletons'
@@ -72,7 +73,7 @@ function MethodRow({ target, detail, onAction }) {
   return (
     <li className="flex flex-wrap items-center justify-between gap-4 py-4">
       <div className="min-w-0">
-        <p className="font-medium capitalize text-[#33475b]">{target.name}</p>
+        <p className={`font-medium text-[#33475b] ${nameCaseClass(target.name)}`}>{target.name}</p>
         {profile ? (
           <p className="mt-0.5 text-sm text-[#33475b]">
             {cardLabel(profile.card)}
@@ -166,7 +167,7 @@ export default function PaymentMethods({ state, onReload, onNavigate }) {
             {data.failures.map((row) => (
               <li key={row.invoiceID}>
                 <span className="font-medium">{row.invoiceNumber}</span>
-                {row.locationName ? ` · ${row.locationName}` : ''} · {formatMoney(row.amount, { cents: true })}. {row.message}{' '}
+                {row.locationName ? ` · ${displayName(row.locationName)}` : ''} · {formatMoney(row.amount, { cents: true })}. {row.message}{' '}
                 {row.nextAttemptAt ? `Next try ${shortDate(row.nextAttemptAt)}.` : 'Pay it manually or add a new card.'}
               </li>
             ))}

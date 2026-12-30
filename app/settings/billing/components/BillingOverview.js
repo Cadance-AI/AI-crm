@@ -2,6 +2,7 @@
 
 import DonutChart from '@/components/dashboard/widgets/DonutChart'
 import { RankedBarList } from '@/components/owner-dashboard/widgets/shared'
+import { displayName, nameCaseClass } from '@/lib/displayName'
 import { formatMoney } from './billingData'
 import { formatBillingDate, usagePeriodText } from './overviewData'
 import LocationSubscriptionCards from './LocationSubscriptionCards'
@@ -210,7 +211,7 @@ export default function BillingOverview({
               {loading ? (
                 <Bone className="mb-1.5 h-5 w-44" />
               ) : (
-                <h2 className="text-xl font-semibold capitalize leading-tight text-[#33475b]">{account.name}</h2>
+                <h2 className={`text-xl font-semibold leading-tight text-[#33475b] ${nameCaseClass(account.name)}`}>{account.name}</h2>
               )}
               <p className="mt-0.5 break-words text-sm text-[#516f90]">
                 {[account.contact, account.email].filter(Boolean).join(' · ') || '—'}
@@ -280,7 +281,7 @@ export default function BillingOverview({
             used={usage.organisation?.outboundSmsSegments}
             limit={usage.allowance?.outboundSmsSegments}
             unit="outbound segments"
-            tier={trial ? 'Trial limit for the whole organisation' : overview.locations.length === 1 ? `${overview.locations[0].name} keeps its own outbound segments` : 'Each studio keeps its own outbound segments'}
+            tier={trial ? 'Trial limit for the whole organisation' : overview.locations.length === 1 ? `${displayName(overview.locations[0].name)} keeps its own outbound segments` : 'Each studio keeps its own outbound segments'}
             primaryLabel="View usage"
             onPrimary={() => onNavigate('sms')}
             stats={[
@@ -299,7 +300,7 @@ export default function BillingOverview({
             used={usage.organisation?.connectedCallMinutes}
             limit={trial ? null : usage.allowance?.callMinutes}
             unit="connected minutes"
-            tier={trial ? 'Tracked for every connected call, staff and AI' : overview.locations.length === 1 ? `${overview.locations[0].name} keeps its own connected minutes` : 'Each studio keeps its own connected minutes'}
+            tier={trial ? 'Tracked for every connected call, staff and AI' : overview.locations.length === 1 ? `${displayName(overview.locations[0].name)} keeps its own connected minutes` : 'Each studio keeps its own connected minutes'}
             primaryLabel="View usage"
             onPrimary={() => onNavigate('call-minutes')}
             stats={[

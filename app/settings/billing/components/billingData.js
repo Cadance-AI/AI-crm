@@ -1,7 +1,7 @@
 /**
  * Cadance Billing V1 — catalog and invoice math from the product SS.
  * One Core subscription + optional Kira add-on, priced per location.
- * Live card checkout is off; this powers Account & Billing UI and counters.
+ * This powers the Account & Billing UI and counters.
  */
 
 export const CORE = {
@@ -45,20 +45,45 @@ export const CALL_MINUTE_RATE = 0.05
 export const CREDIT_PURCHASE_MIN = 10
 export const CREDIT_PURCHASE_MAX = 10000
 
+/** Mirrors the backend quote: a charge that would fall below the minimum gets one more credit. */
 export function creditQuote(kind, amount, rates = {}) {
   const paid = Math.round(Number(amount) * 100) / 100
   if (!Number.isFinite(paid)) return null
-  const smsRate = Number(rates.smsSegment ?? rates.smsOverageRate ?? SMS_OVERAGE_RATE)
-  const minuteRate = Number(rates.callMinute ?? rates.callMinuteRate ?? CALL_MINUTE_RATE)
-  if (kind === 'sms') {
-    const quantity = Math.floor((paid + 1e-9) / smsRate)
-    return { kind, quantity, unit: 'segments', rate: smsRate, charge: Math.round(quantity * smsRate * 100) / 100 }
+  if (kind !== 'sms' && kind !== 'minutes') return null
+  const rate = kind === 'sms'
+    ? Number(rates.smsSegment ?? rates.smsOverageRate ?? SMS_OVERAGE_RATE)
+    : Number(rates.callMinute ?? rates.callMinuteRate ?? CALL_MINUTE_RATE)
+  if (!(rate > 0)) return null
+  const minimum = Number(rates.minimum ?? rates.creditPurchaseMin ?? CREDIT_PURCHASE_MIN)
+  const maximum = Number(rates.maximum ?? rates.creditPurchaseMax ?? CREDIT_PURCHASE_MAX)
+  const chargeFor = (count) => Math.round(count * rate * 100) / 100
+  let quantity = Math.floor((paid + 1e-9) / rate)
+  if (quantity > 0 && paid >= minimum && chargeFor(quantity) < minimum) {
+    const next = Math.max(quantity + 1, Math.ceil(minimum / rate - 1e-9))
+    if (chargeFor(next) <= maximum) quantity = next
   }
-  if (kind === 'minutes') {
-    const quantity = Math.floor((paid + 1e-9) / minuteRate)
-    return { kind, quantity, unit: 'minutes', rate: minuteRate, charge: Math.round(quantity * minuteRate * 100) / 100 }
+  return { kind, quantity, unit: kind === 'sms' ? 'segments' : 'minutes', rate, charge: chargeFor(quantity) }
+}
+
+const roundMoney = (value) => Math.round((Number(value || 0) + Number.EPSILON) * 100) / 100
+
+/** Same discount rules as the backend: a fixed discount comes off Core first, then Kira. */
+export function locationDiscount({ core = 0, kira = 0, discountType, discountValue } = {}) {
+  const value = Number(discountValue) || 0
+  if (value <= 0) return 0
+  if (discountType === 'percentage') {
+    const keep = 1 - Math.min(100, value) / 100
+    return roundMoney(core - roundMoney(core * keep) + kira - roundMoney(kira * keep))
   }
-  return null
+  if (discountType === 'fixed') return roundMoney(Math.min(core + kira, value))
+  return 0
+}
+
+export function discountLine({ amount, discountType, discountValue }) {
+  const label = discountType === 'percentage'
+    ? `Discount (${Math.min(100, Number(discountValue))}% off Core and Kira)`
+    : `Discount ($${Number(discountValue).toFixed(2)} off each location)`
+  return { id: 'discount', label, amount: -roundMoney(amount) }
 }
 
 export function outboundSmsAllowance({ kiraEnabled = false, catalog = null } = {}) {
@@ -77,6 +102,8 @@ export function buildCadanceInvoicePreview({
   outboundSmsUsed = 0,
   catalog = null,
   overageSegments = null,
+  discountType = 'none',
+  discountValue = 0,
 } = {}) {
   const locations = Math.max(0, Number(locationCount) || 0)
   const smsUsed = Math.max(0, Number(outboundSmsUsed) || 0)
@@ -104,6 +131,13 @@ export function buildCadanceInvoicePreview({
       amount: Number((kiraPrice * locations).toFixed(2)),
     })
   }
+  const discount = roundMoney(locations * locationDiscount({
+    core: corePrice,
+    kira: kiraEnabled ? kiraPrice : 0,
+    discountType,
+    discountValue,
+  }))
+  if (discount > 0) lines.push(discountLine({ amount: discount, discountType, discountValue }))
   if (overage > 0) {
     lines.push({
       id: 'sms-overage',
@@ -117,6 +151,7 @@ export function buildCadanceInvoicePreview({
   return {
     lines,
     total,
+    discount,
     totalAllowance,
     overageSegments: overage,
     overageAmount,

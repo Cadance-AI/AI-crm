@@ -26,6 +26,7 @@ import InvoicePreviewCard from '../../components/InvoicePreviewCard'
 import { StudioDetailSkeleton, ownerCardClass } from '../../components/Skeletons'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import CreditRefund from './CreditRefund'
+import { displayName, displayPlace } from '@/lib/displayName'
 
 const STATUSES = ['trial', 'active', 'paused', 'canceled']
 
@@ -56,11 +57,6 @@ function formatDate(value) {
   const d = new Date(value)
   if (Number.isNaN(d.getTime())) return null
   return d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })
-}
-
-function titleCase(value) {
-  if (!value) return null
-  return String(value).replace(/\b\w/g, (c) => c.toUpperCase())
 }
 
 function DetailItem({ icon: Icon, label, value, info }) {
@@ -197,10 +193,7 @@ export default function OwnerStudioDetailPage() {
   if (error && !studio) return <p className="rounded-xl bg-destructive/10 px-4 py-3 text-sm text-destructive">{error}</p>
   if (!studio || !form) return <StudioDetailSkeleton />
 
-  const place = [studio.city, studio.state, studio.country]
-    .map(titleCase)
-    .filter(Boolean)
-    .join(', ')
+  const place = displayPlace(studio, { withCountry: true })
   const joined = formatDate(studio.createdAt)
   const trialEnds = formatDate(studio.subscription?.trialEndsAt)
   const smsUsed =
@@ -254,9 +247,11 @@ export default function OwnerStudioDetailPage() {
       </Link>
       <PageHeading
         eyebrow="Organisation"
-        title={studio.name}
+        title={displayName(studio.name) || 'Organisation'}
         hint="Full studio record, plan controls, and the estimated Cadance invoice for this cycle."
-        info="Changes here are what this studio sees under Account & Billing. They do not charge a card."
+        info={studio.cardCheckout
+          ? 'Changes here are what this studio sees under Account & Billing. Saving does not charge a card directly, but any invoice it creates can be paid by card.'
+          : 'Changes here are what this studio sees under Account & Billing. They do not charge a card.'}
       />
       <div className="flex flex-wrap items-center gap-2">
         <StatusPill status={studio.subscription?.status} />
@@ -290,7 +285,7 @@ export default function OwnerStudioDetailPage() {
         <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
           <DetailItem icon={Mail} label="Email" value={studio.email} />
           <DetailItem icon={Phone} label="Phone" value={studio.phone} />
-          <DetailItem icon={Building2} label="Address" value={titleCase(studio.address)} />
+          <DetailItem icon={Building2} label="Address" value={displayName(studio.address)} />
           <DetailItem icon={MapPin} label="Location" value={place} />
           <DetailItem
             icon={CalendarDays}
@@ -364,10 +359,7 @@ export default function OwnerStudioDetailPage() {
               </thead>
               <tbody>
                 {branches.map((branch) => {
-                  const branchPlace = [branch.city, branch.state]
-                    .map(titleCase)
-                    .filter(Boolean)
-                    .join(', ')
+                  const branchPlace = displayPlace(branch)
                   const active = String(branch.status || 'active').toLowerCase() === 'active'
                   return (
                     <tr key={branch._id} className="border-b border-border/70 last:border-0">
@@ -376,7 +368,7 @@ export default function OwnerStudioDetailPage() {
                           <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] bg-[#FBEEF4] text-[var(--studio-primary)]">
                             <Building2 className="h-3.5 w-3.5" aria-hidden />
                           </span>
-                          {titleCase(branch.name) || 'Branch'}
+                          {displayName(branch.name) || 'Branch'}
                         </span>
                       </td>
                       <td className="px-4 py-3">
@@ -612,14 +604,14 @@ export default function OwnerStudioDetailPage() {
 
       <InvoicePreviewCard studio={studio} />
 
-      <CreditRefund studioId={id} studioName={studio.name} locations={branches} />
+      <CreditRefund studioId={id} studioName={displayName(studio.name)} locations={branches} />
 
       <ConfirmDialog
         open={Boolean(pendingLocationChange)}
         title="Change this studio’s subscription?"
         description={
           pendingLocationChange
-            ? `${titleCase(pendingLocationChange.name) || 'This studio'} currently has ${pendingLocationChange.fromLabel || LOCATION_SUBSCRIPTION_LABELS[pendingLocationChange.from]}. Change it to ${LOCATION_SUBSCRIPTION_LABELS[pendingLocationChange.to]}?`
+            ? `${displayName(pendingLocationChange.name) || 'This studio'} currently has ${pendingLocationChange.fromLabel || LOCATION_SUBSCRIPTION_LABELS[pendingLocationChange.from]}. Change it to ${LOCATION_SUBSCRIPTION_LABELS[pendingLocationChange.to]}?`
             : ''
         }
         warnings={
@@ -652,7 +644,7 @@ export default function OwnerStudioDetailPage() {
       <ConfirmDialog
         open={confirmPlanSave}
         title="Save changes to this organisation?"
-        description={`These plan settings will be saved for ${titleCase(studio.name) || 'this organisation'}.`}
+        description={`These plan settings will be saved for ${displayName(studio.name) || 'this organisation'}.`}
         warnings={[
           `Status: ${form.status}`,
           `Kira: ${form.kiraEnabled ? 'enabled' : 'off'}`,

@@ -80,6 +80,7 @@ export default function OwnerOverviewPage() {
   const core = data.catalog?.core
   const kira = data.catalog?.kira
   const total = s.total ?? 0
+  const cardCheckout = Boolean(data.cardCheckout)
 
   const allStudios = studios.flatMap((organisation) =>
     (organisation.studios || []).filter((studio) => !studio.removed).map((studio) => ({ ...studio, organisation })),
@@ -100,8 +101,8 @@ export default function OwnerOverviewPage() {
       <PageHeading
         eyebrow="Cadance Billing V1"
         title="Overview"
-        hint="A snapshot of every organisation and its studios. Checkout is off. You set plan state here and organisations see it in Account & Billing."
-        info="Counts come from each organisation’s Cadance subscription. New organisations start on trial with Kira off until you change them."
+        hint={`A snapshot of every organisation and its studios. ${cardCheckout ? 'Card checkout is on.' : 'Card checkout is off.'} You set plan state here and organisations see it in Account & Billing.`}
+        info="Counts come from each organisation’s Cadance subscription. New organisations start on a trial and can choose their own plan."
       />
 
       <div className="grid grid-cols-1 gap-[18px] sm:grid-cols-2 xl:grid-cols-3">
@@ -125,7 +126,9 @@ export default function OwnerOverviewPage() {
           total={total}
           chip="good"
           icon={CheckCircle2}
-          info="Studios you have marked as live on Core. This does not charge a card. Live checkout is still off."
+          info={cardCheckout
+            ? 'Organisations on a paid plan. They pay their Cadance invoices by card in Account & Billing.'
+            : 'Organisations marked as live on Core. Card checkout is off, so no card is charged.'}
         />
         <Stat
           label="Paused"

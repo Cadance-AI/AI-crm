@@ -20,6 +20,7 @@ import {
   Users,
 } from 'lucide-react'
 import { ownerApi } from '@/lib/ownerApi'
+import { displayName, displayPlace } from '@/lib/displayName'
 import { formatMoney } from '@/app/settings/billing/components/billingData'
 import InfoTip, { PageHeading, StatusPill } from '../components/InfoTip'
 import { TableSkeleton } from '../components/Skeletons'
@@ -34,10 +35,7 @@ function formatDate(value) {
 }
 
 function placeLine(studio) {
-  const parts = [studio.city, studio.state].filter(Boolean).map((part) =>
-    String(part).replace(/\b\w/g, (c) => c.toUpperCase()),
-  )
-  return parts.join(', ') || null
+  return displayPlace(studio) || null
 }
 
 function smsLabel(studio) {
@@ -47,11 +45,6 @@ function smsLabel(studio) {
   if (used == null && allowance == null) return '—'
   if (used == null) return `— / ${(allowance || 0).toLocaleString()}`
   return `${Number(used).toLocaleString()} / ${(allowance || 0).toLocaleString()}`
-}
-
-function titleCase(value) {
-  if (!value) return ''
-  return String(value).replace(/\b\w/g, (c) => c.toUpperCase())
 }
 
 function number(value) {
@@ -139,7 +132,7 @@ function OrganisationStudios({ organisation, onOpen }) {
           icon={CalendarDays}
           label={subscription.status === 'trial' ? 'Trial ends' : 'Next renewal'}
           value={formatDate(renewal) || '—'}
-          detail={`Usage cycle ${formatDate(usage.cycleStart) || '—'} – ${formatDate(usage.cycleEnd) || '—'} · ${titleCase(subscription.billingInterval || 'monthly')}`}
+          detail={`Usage cycle ${formatDate(usage.cycleStart) || '—'} – ${formatDate(usage.cycleEnd) || '—'} · ${displayName(subscription.billingInterval || 'monthly')}`}
         />
         <SummaryItem
           icon={Users}
@@ -189,11 +182,11 @@ function OrganisationStudios({ organisation, onOpen }) {
           </thead>
           <tbody>
             {studios.map((studio) => {
-              const place = [studio.city, studio.state].filter(Boolean).map(titleCase).join(', ')
+              const place = displayPlace(studio)
               return (
                 <tr key={String(studio._id)} className="border-b border-border/70 last:border-0">
                   <td className="px-4 py-3">
-                    <p className="font-medium capitalize text-foreground">{studio.name}</p>
+                    <p className="font-medium text-foreground">{displayName(studio.name)}</p>
                     {place ? <p className="text-xs text-muted-foreground">{place}</p> : null}
                     {studio.phoneNumber ? <p className="text-xs text-muted-foreground">{studio.phoneNumber}</p> : null}
                   </td>
@@ -359,7 +352,9 @@ export default function OwnerStudiosPage() {
                     Est. cycle
                     <InfoTip
                       side="top"
-                      text="What this studio would owe this cycle at current V1 prices. Not collected until checkout is on."
+                      text={studios.some((studio) => studio.cardCheckout)
+                        ? 'What this organisation owes this cycle at current prices. It pays through its Cadance invoices.'
+                        : 'What this organisation would owe this cycle at current prices. Not collected while card checkout is off.'}
                     />
                   </span>
                 </th>
@@ -406,7 +401,7 @@ export default function OwnerStudiosPage() {
                           <Building2 className="h-4 w-4" aria-hidden />
                         </span>
                         <div className="min-w-0 space-y-1">
-                          <p className="font-semibold capitalize text-[var(--studio-primary)]">{studio.name}</p>
+                          <p className="font-semibold text-[var(--studio-primary)]">{displayName(studio.name)}</p>
                           <p className="flex items-center gap-1 text-xs text-muted-foreground">
                             <Mail className="h-3 w-3 shrink-0" aria-hidden />
                             <span className="truncate">{studio.email || '—'}</span>

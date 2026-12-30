@@ -8,7 +8,7 @@ import { formatDuration, trialErrorMessage } from '@/lib/trial'
 import { TrialErrorState } from '@/components/trial/TrialFeedback'
 import { PageHeading } from '../components/InfoTip'
 import { AuditTableSkeleton, Bone, ownerCardClass } from '../components/Skeletons'
-import { FOLLOW_UPS, StagePill, followUpLabel, signupPlace, signupWhen } from '../components/SignupDetails'
+import { FOLLOW_UPS, StagePill, followUpLabel, signupPlace, signupTitle, signupWhen } from '../components/SignupDetails'
 
 const STAGES = [
   { id: '', key: 'all', label: 'All signups' },
@@ -124,7 +124,7 @@ export default function OwnerSignupsPage() {
                 {rows.map((row) => (
                   <tr key={row.organisationID} className="border-b border-border/70 align-top last:border-0 hover:bg-muted/30">
                     <td className="px-4 py-3">
-                      <Link href={`/owner/signups/${row.organisationID}`} className="font-medium capitalize text-foreground hover:underline">{row.organisationName || 'Unnamed organisation'}</Link>
+                      <Link href={`/owner/signups/${row.organisationID}`} className="font-medium text-foreground hover:underline">{signupTitle(row)}</Link>
                       <span className="mt-0.5 block text-xs text-muted-foreground">{signupPlace(row)}</span>
                     </td>
                     <td className="px-4 py-3 text-foreground">

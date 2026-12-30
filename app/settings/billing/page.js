@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import MainLayout from '@/components/layout/MainLayout'
 import { getCurrentUser, getEffectiveBranch, isAuthenticated } from '@/lib/auth'
 import api from '@/lib/api'
+import { displayName } from '@/lib/displayName'
 import AccountBillingShell from './components/AccountBillingShell'
 import UsageMeter from './components/UsageMeter'
 import InvoicesTab from './components/InvoicesTab'
@@ -26,6 +27,7 @@ import TrialBillingPanel from '@/components/trial/TrialBillingPanel'
 import { useTrial } from '@/lib/hooks/useTrial'
 import {
   buildCadanceInvoicePreview,
+  discountLine,
   formatMoney,
   outboundSmsAllowance,
 } from './components/billingData'
@@ -294,6 +296,8 @@ export default function BillingPage() {
     }
     if (creditRes.success) setCredits(creditRes.data)
   }
+  const discountType = billingSubscription.discountType || 'none'
+  const discountValue = Number(billingSubscription.discountValue) || 0
   const invoicePreview = useMemo(
     () => {
       const preview = buildCadanceInvoicePreview({
@@ -302,6 +306,8 @@ export default function BillingPage() {
         outboundSmsUsed: outboundSmsUsed ?? 0,
         catalog: billingCatalog,
         overageSegments,
+        discountType,
+        discountValue,
       })
       const mixed = cadanceStatus !== 'trial' && locationTerms.some(
         (term) => term.subscriptionOverride && term.subscriptionOverride !== 'inherit',
@@ -309,34 +315,40 @@ export default function BillingPage() {
       if (!mixed) return preview
 
       const visible = locationTerms.filter((term) => term.termStatus !== 'ended' || term.includedInBilling)
-      const coreLocations = visible.filter((term) => Number(term.charge?.core || 0) > 0).length
-      const kiraLocations = visible.filter((term) => Number(term.charge?.kira || 0) > 0).length
+      const listCore = (term) => Number(term.charge?.listCore ?? term.charge?.core ?? 0)
+      const listKira = (term) => Number(term.charge?.listKira ?? term.charge?.kira ?? 0)
+      const sum = (pick) => Number(visible.reduce((total, term) => total + pick(term), 0).toFixed(2))
+      const coreLocations = visible.filter((term) => listCore(term) > 0).length
+      const kiraLocations = visible.filter((term) => listKira(term) > 0).length
       const overageLine = preview.lines.find((line) => line.id === 'sms-overage')
       const lines = [
         {
           id: 'core',
           label: `Core subscription × ${coreLocations} location${coreLocations === 1 ? '' : 's'}`,
-          amount: visible.reduce((sum, term) => sum + Number(term.charge?.core || 0), 0),
+          amount: sum(listCore),
         },
       ]
       if (kiraLocations > 0) {
         lines.push({
           id: 'kira',
           label: `Kira add-on × ${kiraLocations} location${kiraLocations === 1 ? '' : 's'}`,
-          amount: visible.reduce((sum, term) => sum + Number(term.charge?.kira || 0), 0),
+          amount: sum(listKira),
         })
       }
+      const discount = sum((term) => Number(term.charge?.discount || 0))
+      if (discount > 0) lines.push(discountLine({ amount: discount, discountType, discountValue }))
       if (overageLine) lines.push(overageLine)
       return {
         ...preview,
         lines,
-        total: Number(lines.reduce((sum, line) => sum + line.amount, 0).toFixed(2)),
+        total: Number(lines.reduce((total, line) => total + line.amount, 0).toFixed(2)),
+        discount,
         coreLocations,
         kiraLocations,
         mixed: true,
       }
     },
-    [locationCount, kiraEnabled, outboundSmsUsed, locationTerms, cadanceStatus, billingCatalog, overageSegments],
+    [locationCount, kiraEnabled, outboundSmsUsed, locationTerms, cadanceStatus, billingCatalog, overageSegments, discountType, discountValue],
   )
 
   const overview = useMemo(
@@ -441,7 +453,7 @@ export default function BillingPage() {
                 >
                   <option value="">All studios</option>
                   {studioChoices.map((location) => (
-                    <option key={String(location.locationID)} value={String(location.locationID)}>{location.name}</option>
+                    <option key={String(location.locationID)} value={String(location.locationID)}>{displayName(location.name)}</option>
                   ))}
                 </select>
               </label>
@@ -452,7 +464,7 @@ export default function BillingPage() {
               limit={creditStudio ? creditStudio.sms.limit : smsAllowance}
               unit="outbound segments"
               tier={creditStudio
-                ? `${creditStudio.sms.limit.toLocaleString()} outbound for ${creditStudio.name}${creditStudio.sms.credits ? `, including ${creditStudio.sms.credits.toLocaleString()} credits` : ''}`
+                ? `${creditStudio.sms.limit.toLocaleString()} outbound for ${displayName(creditStudio.name)}${creditStudio.sms.credits ? `, including ${creditStudio.sms.credits.toLocaleString()} credits` : ''}`
                 : `${smsAllowance.toLocaleString()} outbound ${overview.trial ? 'for the whole trial' : 'across studios, each with its own limit'}${usage?.allowance?.creditSmsSegments ? `, including ${usage.allowance.creditSmsSegments.toLocaleString()} credits` : ''}`}
               stats={usage ? [
                 { label: 'Remaining', value: (creditStudio ? creditStudio.sms.remaining : overview.sms.remaining).toLocaleString() },
@@ -485,7 +497,7 @@ export default function BillingPage() {
                 >
                   <option value="">All studios</option>
                   {studioChoices.map((location) => (
-                    <option key={String(location.locationID)} value={String(location.locationID)}>{location.name}</option>
+                    <option key={String(location.locationID)} value={String(location.locationID)}>{displayName(location.name)}</option>
                   ))}
                 </select>
               </label>
@@ -495,7 +507,7 @@ export default function BillingPage() {
               used={creditStudio ? creditStudio.calls.used : callMinutesUsed}
               limit={overview.trial ? null : creditStudio ? creditStudio.calls.limit : callLimit}
               unit="minutes"
-              tier={overview.trial ? 'Trial AI calls stop at 15 minutes' : creditStudio ? `${Number(creditStudio.calls.limit || 0).toLocaleString()} connected minutes for ${creditStudio.name}` : `${Number(callLimit || 0).toLocaleString()} connected minutes across studios, each with its own limit`}
+              tier={overview.trial ? 'Trial AI calls stop at 15 minutes' : creditStudio ? `${Number(creditStudio.calls.limit || 0).toLocaleString()} connected minutes for ${displayName(creditStudio.name)}` : `${Number(callLimit || 0).toLocaleString()} connected minutes across studios, each with its own limit`}
               stats={usage ? [
                 {
                   label: overview.calls.aiLimit != null ? 'AI minutes in trial' : 'AI minutes',
@@ -523,7 +535,7 @@ export default function BillingPage() {
         {active === 'transactions' && (
           <div className="space-y-4">
             {loadingBilling ? <CardSkeleton label="Loading invoice preview" className="h-56" /> : demoTrial ? null : <CadanceInvoicePreview
-              preview={invoicePreview.mixed ? invoicePreview : null}
+              preview={invoicePreview}
               locationCount={locationCount}
               kiraEnabled={kiraEnabled}
               outboundSmsUsed={outboundSmsUsed ?? 0}

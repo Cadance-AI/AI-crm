@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { ownerApi } from '@/lib/ownerApi'
+import { displayName } from '@/lib/displayName'
 import { PageHeading } from '../components/InfoTip'
 import { AuditTableSkeleton, ownerCardClass } from '../components/Skeletons'
 
@@ -202,13 +203,13 @@ export default function OwnerAuditPage() {
                     <td className="px-4 py-3">{KIND_LABEL[row.kind] || row.kind}</td>
                     <td className="px-4 py-3">
                       {row.organisationID ? (
-                        <Link href={`/owner/studios/${row.organisationID}`} className="font-medium capitalize text-foreground hover:underline">
-                          {row.organisationName}
+                        <Link href={`/owner/studios/${row.organisationID}`} className="font-medium text-foreground hover:underline">
+                          {displayName(row.organisationName)}
                         </Link>
                       ) : (
                         <span className="font-medium text-foreground">{row.organisationName}</span>
                       )}
-                      {row.studioName ? <span className="mt-0.5 block text-xs text-muted-foreground">{row.studioName}</span> : null}
+                      {row.studioName ? <span className="mt-0.5 block text-xs text-muted-foreground">{displayName(row.studioName)}</span> : null}
                     </td>
                     <td className="px-4 py-3 text-foreground">
                       {row.summary}
