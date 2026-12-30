@@ -196,7 +196,7 @@ export default function OwnerDashboardPage() {
         type="button"
         onClick={() => setShowIds((v) => !v)}
         aria-pressed={showIds}
-        className="fixed bottom-4 right-4 z-30 rounded-full border border-border bg-card px-3.5 py-2 text-[12px] font-semibold text-foreground shadow-lg hover:bg-muted"
+        className="fixed bottom-5 right-20 z-30 rounded-full border border-border bg-card px-3.5 py-2 text-[12px] font-semibold text-foreground shadow-lg hover:bg-muted"
       >
         {showIds ? 'Hide report IDs' : 'Show report IDs'}
       </button>
