@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import { ownerApi } from '@/lib/ownerApi'
+import { displayName, displayPlace } from '@/lib/displayName'
 import { cn, formatCurrency } from '@/lib/utils'
 import { formatDuration, trialErrorMessage } from '@/lib/trial'
 import { TrialNotice } from '@/components/trial/TrialFeedback'
@@ -38,23 +39,18 @@ export function StagePill({ stage }) {
 }
 
 export function signupTitle(row) {
-  const name = row.organisationName || ''
-  if (!name) return 'Unnamed organisation'
-  return name === name.toLowerCase() ? name.replace(/(^|\s)(\S)/g, (_, gap, letter) => gap + letter.toUpperCase()) : name
+  return displayName(row.organisationName) || 'Unnamed organisation'
 }
-
-const titleCase = (value) => (value && value === value.toLowerCase() ? value.replace(/(^|[\s-])(\S)/g, (_, gap, letter) => gap + letter.toUpperCase()) : value)
-const region = (value) => (value && value.length <= 3 ? value.toUpperCase() : titleCase(value))
 
 export function signupPlace(row, { withStreet = false } = {}) {
-  return [withStreet ? titleCase(row.address) : null, titleCase(row.city), region(row.state), region(row.country)].filter(Boolean).join(', ')
+  return [withStreet ? displayName(row.address) : '', displayPlace(row, { withCountry: true })].filter(Boolean).join(', ')
 }
 
-function Item({ label, value, href, capitalize = false }) {
+function Item({ label, value, href }) {
   return (
     <div className="min-w-0">
       <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd className={cn('mt-0.5 break-words text-sm text-foreground', capitalize && 'capitalize')}>
+      <dd className="mt-0.5 break-words text-sm text-foreground">
         {value && href ? <a href={href} className="text-[var(--studio-primary)] hover:underline">{value}</a> : value || '—'}
       </dd>
     </div>
@@ -104,7 +100,7 @@ export function SignupDetails({ signup, onSaved }) {
         <Item label="Contact" value={signup.contactName} />
         <Item label="Contact email" value={signup.contactEmail} href={mail(signup.contactEmail)} />
         <Item label="Contact phone" value={signup.contactPhone} href={tel(signup.contactPhone)} />
-        <Item label="Organisation" value={signup.organisationName} capitalize />
+        <Item label="Organisation" value={displayName(signup.organisationName)} />
         <Item label="Organisation email" value={signup.organisationEmail} href={mail(signup.organisationEmail)} />
         <Item label="Organisation phone" value={signup.organisationPhone} href={tel(signup.organisationPhone)} />
         <div className="sm:col-span-2"><Item label="Address" value={address} /></div>

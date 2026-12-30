@@ -1,12 +1,8 @@
 'use client'
 
 import { formatMoney } from '@/app/settings/billing/components/billingData'
+import { displayName as titleCase, displayRegion } from '@/lib/displayName'
 import { DEFAULT_BILLING_DETAILS } from './ownerBillingDetails'
-
-function titleCase(value) {
-  if (!value) return ''
-  return String(value).replace(/\b\w/g, (c) => c.toUpperCase())
-}
 
 function money(amount) {
   return formatMoney(amount ?? 0, { cents: true })
@@ -104,8 +100,7 @@ export function downloadInvoicePreview(studio, billingDetails) {
     ops.push(text(48, y, String(studio.phone), { size: 9 }))
     y -= 12
   }
-  const place = [studio?.address, studio?.city, studio?.state, studio?.country]
-    .map(titleCase)
+  const place = [titleCase(studio?.address), titleCase(studio?.city), displayRegion(studio?.state), displayRegion(studio?.country)]
     .filter(Boolean)
     .join(', ')
   if (place) {
@@ -141,7 +136,7 @@ export function downloadInvoicePreview(studio, billingDetails) {
   ops.push('0.90 0.88 0.91 RG', `48 ${y + 12} 516 0.7 re S`)
   ops.push(text(48, y, 'Payment', { bold: true, size: 10 }))
   y -= 14
-  ops.push(text(48, y, 'Checkout off - no payment collected for this preview.', { size: 9 }))
+  ops.push(text(48, y, studio?.cardCheckout ? 'Preview only - no payment collected for this preview.' : 'Checkout off - no payment collected for this preview.', { size: 9 }))
   y -= 12
   ops.push(text(48, y, `Total paid: ${money(0)}`, { size: 9 }))
 

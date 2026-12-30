@@ -12,6 +12,7 @@ import {
   X,
 } from 'lucide-react'
 import { formatMoney } from '@/app/settings/billing/components/billingData'
+import { displayName, displayPlace } from '@/lib/displayName'
 import {
   DEFAULT_BILLING_DETAILS,
   getOwnerBillingDetails,
@@ -20,11 +21,6 @@ import {
 import { downloadInvoicePreview } from '../lib/downloadInvoicePreview'
 import InfoTip, { StatusPill } from './InfoTip'
 import { ownerCardClass } from './Skeletons'
-
-function titleCase(value) {
-  if (!value) return ''
-  return String(value).replace(/\b\w/g, (c) => c.toUpperCase())
-}
 
 function formatDate(value) {
   if (!value) return null
@@ -48,9 +44,10 @@ export default function InvoicePreviewCard({ studio }) {
     setDraft(saved)
   }, [])
 
-  const place = [studio?.city, studio?.state, studio?.country].map(titleCase).filter(Boolean).join(', ')
+  const place = displayPlace(studio || {}, { withCountry: true })
   const issued = formatDate(new Date())
   const locationCount = studio?.locationCount ?? 0
+  const cardCheckout = Boolean(studio?.cardCheckout)
 
   const saveBilling = (event) => {
     event.preventDefault()
@@ -69,7 +66,7 @@ export default function InvoicePreviewCard({ studio }) {
               Cadance Billing V1
             </p>
             <h3 className="mt-1 text-xl font-bold tracking-tight text-foreground sm:text-2xl">
-              Preview: Cadance cycle for {titleCase(studio?.name) || 'studio'}
+              Preview: Cadance cycle for {displayName(studio?.name) || 'studio'}
             </h3>
             <p className="mt-1.5 text-sm text-muted-foreground">
               Generated {issued}
@@ -81,7 +78,7 @@ export default function InvoicePreviewCard({ studio }) {
               Preview · Not charged
             </span>
             <StatusPill status={studio?.subscription?.status} />
-            <InfoTip text="This matches the V1 invoice lines: Core, Kira if on, SMS overage if any. Voice is $0. Checkout is still off." />
+            <InfoTip text={`This matches the V1 invoice lines: Core, Kira if on, SMS overage if any. Voice is $0. ${cardCheckout ? 'This preview is an estimate and does not charge a card.' : 'Card checkout is off.'}`} />
             <button
               type="button"
               onClick={() => downloadInvoicePreview(studio, billing)}
@@ -99,11 +96,11 @@ export default function InvoicePreviewCard({ studio }) {
         <div className="space-y-5 border-b border-border px-6 py-6 sm:px-8 lg:border-b-0 lg:border-r">
           <div>
             <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">Bill to</p>
-            <p className="mt-2 text-base font-semibold capitalize text-foreground">{studio?.name}</p>
+            <p className="mt-2 text-base font-semibold text-foreground">{displayName(studio?.name)}</p>
             <div className="mt-2 space-y-1 text-sm text-muted-foreground">
               {studio?.email ? <p>{studio.email}</p> : null}
               {studio?.phone ? <p>{studio.phone}</p> : null}
-              {studio?.address ? <p className="capitalize">{titleCase(studio.address)}</p> : null}
+              {studio?.address ? <p>{displayName(studio.address)}</p> : null}
               {place ? <p>{place}</p> : null}
             </div>
           </div>
@@ -185,7 +182,7 @@ export default function InvoicePreviewCard({ studio }) {
                 <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">
                   Payment
                 </p>
-                <span className="text-xs font-medium text-muted-foreground">Checkout off</span>
+                <span className="text-xs font-medium text-muted-foreground">{cardCheckout ? 'Preview only' : 'Checkout off'}</span>
               </div>
               <p className="mt-2 text-sm text-foreground">No payment collected for this preview.</p>
               <div className="mt-2 flex justify-between gap-3 text-sm">
@@ -226,8 +223,7 @@ export default function InvoicePreviewCard({ studio }) {
           </div>
 
           <p className="text-xs leading-5 text-muted-foreground">
-            Voice charge in V1: $0. Lesson payments stay separate. This is not a final tax invoice until live
-            billing is turned on.
+            Voice charge in V1: $0. Lesson payments stay separate. This is an estimate, not a final invoice.
           </p>
         </div>
       </div>

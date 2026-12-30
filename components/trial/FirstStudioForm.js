@@ -3,14 +3,13 @@
 import { useState } from 'react'
 import { Loader2 } from 'lucide-react'
 import api from '@/lib/api'
+import { displayName } from '@/lib/displayName'
 import { setSelectedBranch } from '@/lib/auth'
 import { TRIAL_STUDIO_ADDED_EVENT, trialErrorCode, trialErrorMessage } from '@/lib/trial'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { TrialNotice } from './TrialFeedback'
-
-const titleCase = (value = '') => (value === value.toLowerCase() ? value.replace(/(^|\s)(\S)/g, (_, gap, ch) => gap + ch.toUpperCase()) : value)
 
 function validate(form) {
   const errors = {}
@@ -27,7 +26,7 @@ const FIELDS = [
 ]
 
 export default function FirstStudioForm({ initial, onCreated }) {
-  const [form, setForm] = useState({ name: titleCase(initial?.name || ''), address: titleCase(initial?.address || ''), email: initial?.email || '' })
+  const [form, setForm] = useState({ name: displayName(initial?.name || ''), address: displayName(initial?.address || ''), email: initial?.email || '' })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [problems, setProblems] = useState({})

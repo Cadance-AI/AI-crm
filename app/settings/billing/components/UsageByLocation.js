@@ -1,6 +1,7 @@
 'use client'
 
 import { useMemo, useState } from 'react'
+import { displayName, nameCaseClass } from '@/lib/displayName'
 import DailyUsageChart from './DailyUsageChart'
 import { formatBillingDate } from './overviewData'
 import { activityFor, averageCall, dailyUsage, formatDuration, shareText } from './usageDetails'
@@ -97,7 +98,7 @@ export default function UsageByLocation({ usage, mode = 'sms', loading = false, 
             >
               {options.map((option) => (
                 <option key={option.id} value={option.id}>
-                  {option.name}
+                  {displayName(option.name)}
                 </option>
               ))}
             </select>
@@ -177,7 +178,7 @@ export default function UsageByLocation({ usage, mode = 'sms', loading = false, 
             ) : (
               visibleRows.map((row) => (
                 <tr key={row.key} className="border-b border-[#e5e8eb] last:border-0">
-                  <td className="px-3 py-2.5 font-medium capitalize text-[#33475b]">{row.name}</td>
+                  <td className={`px-3 py-2.5 font-medium text-[#33475b] ${nameCaseClass(row.name)}`}>{row.name}</td>
                   {sms ? (
                     <>
                       <td className="px-3 py-2.5 text-[#33475b]">{number(row.outboundSmsSegments)}</td>

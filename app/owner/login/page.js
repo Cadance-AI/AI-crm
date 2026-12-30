@@ -48,7 +48,7 @@ export default function OwnerLoginPage() {
               The platform, in one view
             </h1>
             <p className="text-base leading-7 text-white/70">
-              See every studio’s Core plan, Kira add-on, and estimated cycle — before live checkout is turned on.
+              See every studio’s Core plan, Kira add-on, and estimated cycle in one place.
             </p>
           </div>
         </div>

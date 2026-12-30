@@ -25,7 +25,7 @@ export default function CadanceInvoicePreview({
     catalog,
     overageSegments,
   })
-  const showKira = previewOverride ? previewOverride.kiraLocations > 0 : kiraEnabled
+  const showKira = previewOverride?.mixed ? previewOverride.kiraLocations > 0 : kiraEnabled
 
   return (
     <section className="rounded-lg border border-[#e5e8eb] bg-white p-5 shadow-sm">
@@ -45,7 +45,7 @@ export default function CadanceInvoicePreview({
         {preview.lines.map((line) => (
           <li key={line.id} className="flex items-center justify-between gap-3 py-3 text-sm">
             <span className="text-[#33475b]">{line.label}</span>
-            <span className="font-semibold text-[#33475b]">{formatMoney(line.amount, { cents: true })}</span>
+            <span className={`font-semibold ${line.amount < 0 ? 'text-emerald-700' : 'text-[#33475b]'}`}>{formatMoney(line.amount, { cents: true })}</span>
           </li>
         ))}
         {!showKira ? (

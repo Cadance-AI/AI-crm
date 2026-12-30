@@ -5,6 +5,7 @@ import DonutChart from '@/components/dashboard/widgets/DonutChart'
 import { SectionLabel } from '@/components/dashboard/widgets/shared'
 import { RankedBarList } from '@/components/owner-dashboard/widgets/shared'
 import { formatMoney } from '@/app/settings/billing/components/billingData'
+import { displayName } from '@/lib/displayName'
 import InfoTip from './InfoTip'
 import { ownerCardClass } from './Skeletons'
 
@@ -13,10 +14,6 @@ function Empty({ message }) {
 }
 
 const TOP_ORGANISATIONS = 5
-
-function titleCase(value) {
-  return String(value || '').replace(/\b\w/g, (c) => c.toUpperCase())
-}
 
 export default function OverviewCharts({ counts, studios, studioPlans = [] }) {
   const planMix = [
@@ -28,7 +25,7 @@ export default function OverviewCharts({ counts, studios, studioPlans = [] }) {
 
   const byStudio = (studios || [])
     .map((studio) => ({
-      label: String(studio.name || 'Studio').replace(/\b\w/g, (c) => c.toUpperCase()),
+      label: displayName(studio.name || 'Studio'),
       value: studio.invoicePreview?.total || 0,
     }))
     .sort((a, b) => b.value - a.value)
@@ -44,7 +41,7 @@ export default function OverviewCharts({ counts, studios, studioPlans = [] }) {
 
   const usageRows = (studios || [])
     .map((organisation) => ({
-      label: titleCase(organisation.name || 'Organisation'),
+      label: displayName(organisation.name || 'Organisation'),
       value: Number(organisation.usage?.outboundSmsSegments || 0),
       sublabel: `Allowance ${Number(organisation.usage?.allowance || 0).toLocaleString()}`,
     }))
@@ -53,7 +50,7 @@ export default function OverviewCharts({ counts, studios, studioPlans = [] }) {
 
   const callRows = (studios || [])
     .map((organisation) => ({
-      label: titleCase(organisation.name || 'Organisation'),
+      label: displayName(organisation.name || 'Organisation'),
       value: Number(organisation.usage?.connectedCallMinutes || 0),
       sublabel: `${Number(organisation.usage?.callCount || 0)} ${Number(organisation.usage?.callCount || 0) === 1 ? 'call' : 'calls'}`,
     }))
@@ -85,7 +82,7 @@ export default function OverviewCharts({ counts, studios, studioPlans = [] }) {
                   Top {TOP_ORGANISATIONS} of {byStudio.length} · View all →
                 </Link>
               ) : null}
-              <InfoTip text="The organisations with the highest estimated Core, Kira, and SMS overage for this cycle, based on the subscription of each of their studios. Same math as the invoice preview. Nothing is charged." />
+              <InfoTip text="The organisations with the highest estimated Core, Kira, and SMS overage for this cycle, based on the subscription of each of their studios. Same math as the invoice preview. This is an estimate." />
             </div>
           </div>
           {byStudio.length === 0 ? (

@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react'
 import { Check } from 'lucide-react'
 import api from '@/lib/api'
+import { displayName } from '@/lib/displayName'
 import { cn, formatCurrency } from '@/lib/utils'
 import { trialDaysLeft, trialErrorCode, trialErrorMessage } from '@/lib/trial'
 import { TrialNotice } from './TrialFeedback'
@@ -74,7 +75,7 @@ export default function PlanPicker({ status, onRefresh, onUpgraded }) {
   return (
     <div className="mx-auto w-full max-w-4xl space-y-4">
       <p className="text-center text-sm text-muted-foreground">
-        Pricing for {studioLabel}: <span className="capitalize">{status.studios.join(', ')}</span>
+        Pricing for {studioLabel}: <span>{status.studios.map(displayName).join(', ')}</span>
       </p>
       {added ? <TrialNotice tone="success" title="Studio added" onDismiss={() => setAdded('')}>{added} is set up. Now choose a plan.</TrialNotice> : null}
       {!status.checkoutAvailable ? (

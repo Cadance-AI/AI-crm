@@ -1,3 +1,4 @@
+import { nameCaseClass } from '@/lib/displayName'
 import { formatMoney } from './billingData'
 import { formatBillingDate } from './overviewData'
 
@@ -28,7 +29,7 @@ export default function LocationSubscriptionCards({ locations = [], timeZone, li
         <ul className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
           {visible.map((location) => (
             <li key={location.id} className="min-w-0 rounded-md border border-[#e5e8eb] p-3">
-              <p className="truncate text-sm font-semibold capitalize text-[#33475b]" title={location.name}>
+              <p className={`truncate text-sm font-semibold text-[#33475b] ${nameCaseClass(location.name)}`} title={location.name}>
                 {location.name}
               </p>
               <div className="mt-2 flex items-center justify-between gap-2">
