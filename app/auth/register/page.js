@@ -35,6 +35,7 @@ export default function RegisterPage() {
 
   const handleSubmit = async (e) => {
     e.preventDefault()
+    if (loading || successMessage) return
     setError('')
     setSuccessMessage('')
 
@@ -66,8 +67,8 @@ export default function RegisterPage() {
     const result = await registerOrganization(organisationInfo, userInfo)
 
     if (result.success) {
-      setSuccessMessage(result.message || 'Registered successfully. Please sign in.')
-      setTimeout(() => router.push('/auth/login'), 1200)
+      setSuccessMessage('Account created. Your 14-day free trial has started. Taking you to sign in…')
+      setTimeout(() => router.push('/auth/login'), 2500)
     } else {
       setError(result.error || 'Registration failed')
     }
@@ -492,6 +493,7 @@ export default function RegisterPage() {
                   <Button 
                     type="button" 
                     onClick={handleBack}
+                    disabled={loading || Boolean(successMessage)}
                     variant="outline"
                     className="flex-1 h-10 font-medium font-body border-border text-foreground hover:bg-muted/40"
                   >
@@ -502,7 +504,7 @@ export default function RegisterPage() {
                   </Button>
                   <Button 
                     type="submit" 
-                    disabled={loading}
+                    disabled={loading || Boolean(successMessage)}
                     className="flex-1 bg-[var(--studio-primary)] hover:brightness-95 text-white h-10 font-medium font-body disabled:opacity-50"
                   >
                     {loading ? (
@@ -533,7 +535,7 @@ export default function RegisterPage() {
             )}
 
             {successMessage && (
-              <div className="p-3.5 text-sm text-success bg-success/10 border border-success/20 rounded-lg flex items-start font-body">
+              <div role="status" className="p-3.5 text-sm text-success bg-success/10 border border-success/20 rounded-lg flex items-start font-body">
                 <svg className="w-5 h-5 mr-2 flex-shrink-0 mt-0.5" fill="currentColor" viewBox="0 0 20 20">
                   <path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clipRule="evenodd" />
                 </svg>

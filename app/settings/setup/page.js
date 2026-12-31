@@ -1225,6 +1225,8 @@ function SetupContent() {
   )
   const [activeTab, setActiveTab] = useState(initialTab)
   const [purchaseOpen, setPurchaseOpen] = useState(false)
+  // Bumped when the purchase form closes: it may have saved a new template.
+  const [templatesKey, setTemplatesKey] = useState(0)
 
   const group = GROUPS.find((g) => g.id === activeGroup) || GROUPS[0]
 
@@ -1243,7 +1245,7 @@ function SetupContent() {
       {activeTab === 'todos' && <ToDosTab />}
       {activeTab === 'products' && <ProductsTab />}
       {activeTab === 'event-types' && <EventTypesTab />}
-      {activeTab === 'saved-templates' && <SavedTemplatesTab />}
+      {activeTab === 'saved-templates' && <SavedTemplatesTab refreshKey={templatesKey} />}
     </>
   )
 
@@ -1292,7 +1294,10 @@ function SetupContent() {
 
       {content}
 
-      <CreateEventPurchaseDialog open={purchaseOpen} onClose={() => setPurchaseOpen(false)} />
+      <CreateEventPurchaseDialog
+        open={purchaseOpen}
+        onClose={() => { setPurchaseOpen(false); setTemplatesKey((k) => k + 1) }}
+      />
     </div>
   )
 }

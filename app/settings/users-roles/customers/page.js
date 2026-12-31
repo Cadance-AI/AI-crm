@@ -54,6 +54,7 @@ import api from '@/lib/api'
 import { useToast } from '@/components/ui/toast'
 import LocationSelector from '@/components/shared/LocationSelector'
 import CustomerMigrationImportDialog from '@/components/customers/CustomerMigrationImportDialog'
+import { IMPORT_REASON_HEADERS, unmatchedReasonWarning } from '@/lib/import-reason'
 import ConfirmStatusOverrideDialog from '@/components/customers/ConfirmStatusOverrideDialog'
 import { getInitials, formatDate, cn } from '@/lib/utils'
 import { isViewingAllBranches, getBranchQueryParam } from '@/lib/branch-filter'
@@ -80,6 +81,7 @@ const CUSTOMER_CSV_FIELDS = [
   { key: 'country', header: 'country', sample: 'USA' },
   { key: 'credits', header: 'credits', sample: '10' },
   { key: 'joinedDate', header: 'joineddate', sample: '2026-01-01' },
+  { key: 'reason', header: 'reasonfordancing', aliases: IMPORT_REASON_HEADERS, sample: 'Wedding Dance' },
 ]
 
 const EMPTY_FORM = {
@@ -460,6 +462,8 @@ function CustomerFormDialog({ open, onClose, onSaved, initial }) {
 // reload within the same tab) — see lib/hooks/useListStatePersistence.js.
 const CUSTOMERS_LIST_STATE_KEY = 'customers-list-state'
 const PAGE_SIZE_OPTIONS = [10, 25, 50, 100]
+const DELETE_CUSTOMER_WARNING =
+  'Their enrollments, lessons, memberships, event purchases, payments and payment plans will be deleted too. This cannot be undone.'
 
 function CustomersPageInner() {
   const router = useRouter()
@@ -801,7 +805,7 @@ function CustomersPageInner() {
   const handleBulkDeleteCustomers = async () => {
     if (!canDeleteCustomers || selectedIds.length === 0) return
     const confirmed = window.confirm(
-      `Delete ${selectedIds.length} customer${selectedIds.length === 1 ? '' : 's'}? This cannot be undone.`,
+      `Delete ${selectedIds.length} customer${selectedIds.length === 1 ? '' : 's'}? ${DELETE_CUSTOMER_WARNING}`,
     )
     if (!confirmed) return
 
@@ -882,6 +886,7 @@ function CustomersPageInner() {
       country: c.address?.country || '',
       credits: c.credits ?? 0,
       joinedDate: c.createdAt ? String(c.createdAt).slice(0, 10) : '',
+      reason: c.reason || '',
     }))
   }
 
@@ -890,6 +895,7 @@ function CustomersPageInner() {
     let successCount = 0
     let errorCount = 0
     let firstError = null
+    const created = []
     for (const row of rows) {
       const payload = {
         name: row.name,
@@ -899,6 +905,7 @@ function CustomersPageInner() {
         dateOfBirth: row.dateOfBirth || undefined,
         gender: row.gender || undefined,
         credits: row.credits ? Number(row.credits) || 0 : 0,
+        ...(row.reason ? { importReason: row.reason } : {}),
         address: {
           street: row.street || '',
           city: row.city || '',
@@ -910,13 +917,14 @@ function CustomersPageInner() {
       const result = await api.post('/api/customer', payload)
       if (result.success) {
         successCount += 1
+        created.push(result.data)
       } else {
         errorCount += 1
         if (!firstError) firstError = result.error || 'Unknown error'
       }
     }
     if (successCount > 0) fetchCustomers()
-    return { successCount, errorCount, errorMessage: firstError }
+    return { successCount, errorCount, errorMessage: firstError, warning: unmatchedReasonWarning(created) }
   }
 
   return (
@@ -1377,7 +1385,7 @@ function CustomersPageInner() {
             <DialogTitle>Delete Customer</DialogTitle>
           </DialogHeader>
           <p className="text-[13px] text-muted-foreground mt-1">
-            Are you sure you want to delete <span className="font-semibold text-foreground">{deleteTarget?.name}</span>? This cannot be undone.
+            Are you sure you want to delete <span className="font-semibold text-foreground">{deleteTarget?.name}</span>? {DELETE_CUSTOMER_WARNING}
           </p>
           <div className="flex justify-end gap-2 mt-4">
             <Button variant="outline" onClick={() => setDeleteTarget(null)}>Cancel</Button>

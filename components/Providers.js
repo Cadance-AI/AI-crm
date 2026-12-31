@@ -12,6 +12,8 @@ import { loadCachedStudioTimezone, resolveStudioTimezone } from '@/lib/hooks/use
 import { getStudioTimezone } from '@/lib/studioTimezone'
 import TerminalChargeTracker from '@/components/payments/TerminalChargeTracker'
 import LiveCallHost from '@/components/human-queue/LiveCallHost'
+import { useTrial } from '@/lib/hooks/useTrial'
+import { isPublicRoute } from '@/lib/permissions'
 
 // Pages format dates while they render, so the studio timezone has to be known before
 // they mount — otherwise their first render uses the viewer's zone and never redoes it.
@@ -64,6 +66,19 @@ function useNoWheelOnNumberInputs() {
   }, [])
 }
 
+function BackgroundHosts() {
+  const pathname = usePathname() || ''
+  const inApp = !isPublicRoute(pathname) && !pathname.startsWith('/owner')
+  const { locked } = useTrial(inApp)
+  if (locked) return null
+  return (
+    <>
+      <TerminalChargeTracker />
+      <LiveCallHost />
+    </>
+  )
+}
+
 export default function Providers({ children }) {
   useNoWheelOnNumberInputs()
   return (
@@ -72,8 +87,7 @@ export default function Providers({ children }) {
         <InboxHeaderProvider>
           <StudioTimezoneGate>{children}</StudioTimezoneGate>
           <ThemedToaster />
-          <TerminalChargeTracker />
-          <LiveCallHost />
+          <BackgroundHosts />
         </InboxHeaderProvider>
       </SWRConfig>
     </ThemeProvider>

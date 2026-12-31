@@ -10,6 +10,8 @@ import { canAccessRoute } from '@/lib/permissions'
 import { BrandLockup } from '@/components/shared/BrandLogo'
 import { useUpcomingTasks } from '@/lib/hooks/useUpcomingTasks'
 import { useNotificationEnabled } from '@/lib/hooks/useNotificationEnabled'
+import { useTrial } from '@/lib/hooks/useTrial'
+import { TRY_KIRA_PATH } from '@/lib/trial'
 
 const SEEN_TASKS_STORAGE_KEY = 'crm_seen_upcoming_task_ids'
 
@@ -83,6 +85,7 @@ const navItems = [
     iconSize: 20,
     labelStyle: 'regular',
     children: [
+      { name: 'Try Kira', href: TRY_KIRA_PATH, trialOnly: true },
       { name: 'Make Calls', href: '/ai-automation/make-calls' },
       { name: 'AI Calling', href: '/ai-automation/ai-calling' },
       { name: 'AI Messaging', href: '/ai-automation/ai-messaging' },
@@ -109,7 +112,6 @@ const navItems = [
       { name: 'Document Library', href: '/settings/documents' },
       { name: 'Setup', href: '/settings/setup' },
       { name: 'Integrations', href: '/settings/integrations' },
-      { name: 'Billing', href: '/settings/billing' },
       { name: 'Gift Certificates', href: '/gift-certificates' },
       { name: 'Activity Log', href: '/settings/activity-log' },
     ],
@@ -119,6 +121,7 @@ const navItems = [
 export default function Sidebar({ mobileOpen, setMobileOpen }) {
   const pathname = usePathname()
   const user = getCurrentUser()
+  const { onTrial } = useTrial()
   const [openMenu, setOpenMenu] = useState(null) // string | null
   const [menuAnchorRect, setMenuAnchorRect] = useState(null) // DOMRectLike | null
   const [menuPos, setMenuPos] = useState(null) // { top:number, left:number } | null
@@ -352,7 +355,7 @@ export default function Sidebar({ mobileOpen, setMobileOpen }) {
               // unreachable (the parent button preventDefaults and never
               // navigates, so there was no way in).
               const accessibleChildren = Array.isArray(item.children)
-                ? item.children.filter((child) => (child.href ? canAccessRoute(child.href) : true))
+                ? item.children.filter((child) => (!child.trialOnly || onTrial) && (child.href ? canAccessRoute(child.href) : true))
                 : []
               const hasOwnAccess = item.href ? canAccessRoute(item.href) : true
               if (!hasOwnAccess && accessibleChildren.length === 0) return null
@@ -553,7 +556,7 @@ export default function Sidebar({ mobileOpen, setMobileOpen }) {
             <div className="h-px bg-border mb-2 mx-2" />
             <div className="flex flex-col">
               {item.children
-                .filter((child) => (child.href ? canAccessRoute(child.href) : true))
+                .filter((child) => (!child.trialOnly || onTrial) && (child.href ? canAccessRoute(child.href) : true))
                 .map((child, _, children) => {
                   // Only the most specific match is active, so /reports doesn't
                   // light up alongside /reports/teacher-commissions.
