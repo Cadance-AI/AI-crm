@@ -259,4 +259,17 @@ describe('HelpChat', () => {
     await userEvent.click(screen.getByLabelText('Move back to the corner'))
     expect(dialog.style.left).toBe(home)
   })
+
+  it('disappears instead of taking the page down when it breaks, and works again after a reload', async () => {
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {})
+    // A saved chat that cannot be drawn.
+    sessionStorage.setItem('list-state:u1:help-chat', JSON.stringify({ open: true, messages: [null] }))
+    const page = render(<><p>CRM page</p><HelpChat /></>)
+    expect(screen.getByText('CRM page')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Open help')).toBeNull()
+    page.unmount()
+    render(<><p>CRM page</p><HelpChat /></>)
+    expect(await screen.findByLabelText('Open help')).toBeInTheDocument()
+    quiet.mockRestore()
+  })
 })

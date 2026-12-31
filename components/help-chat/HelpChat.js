@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { Component, useCallback, useEffect, useRef, useState } from 'react'
 import { usePathname } from 'next/navigation'
 import { ArrowDown, ChevronDown, ChevronLeft, Maximize2, MessageCircleQuestion, Minimize2, PictureInPicture2, SendHorizontal, SquarePen, X } from 'lucide-react'
 import api from '@/lib/api'
@@ -522,6 +522,30 @@ function HelpChatWidget({ userId, pathname }) {
 }
 
 /**
+ * The chatbot is mounted above every page, so an error while drawing it would blank the
+ * whole CRM. Drop the chatbot instead. A saved chat could be the cause, so clear that too.
+ */
+class HelpChatBoundary extends Component {
+  state = { failed: false }
+
+  static getDerivedStateFromError() {
+    return { failed: true }
+  }
+
+  componentDidCatch(error) {
+    console.error('[HelpChat] hidden after an error:', error)
+    try {
+      sessionStorage.removeItem(chatKey(this.props.userId))
+      localStorage.removeItem(POSITION_KEY)
+    } catch {}
+  }
+
+  render() {
+    return this.state.failed ? null : this.props.children
+  }
+}
+
+/**
  * How-to chatbot, mounted once for the whole app so a chat stays open while staff move
  * between pages. The session is read after mount because the server can't see it, and
  * again on navigation because signing in doesn't reload the app.
@@ -535,5 +559,9 @@ export default function HelpChat() {
   }, [pathname])
 
   if (!userId || !isCrmPage(pathname)) return null
-  return <HelpChatWidget key={userId} userId={userId} pathname={pathname} />
+  return (
+    <HelpChatBoundary key={userId} userId={userId}>
+      <HelpChatWidget userId={userId} pathname={pathname} />
+    </HelpChatBoundary>
+  )
 }
