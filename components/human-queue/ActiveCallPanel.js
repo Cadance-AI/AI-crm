@@ -125,7 +125,7 @@ export default function ActiveCallPanel({
 
   if (minimized) {
     return (
-      <div className="fixed bottom-6 right-20" style={{ zIndex: layerZIndex }}>
+      <div className="fixed bottom-6 right-24" style={{ zIndex: layerZIndex }}>
         <button
           type="button"
           onClick={() => setMinimized(false)}
