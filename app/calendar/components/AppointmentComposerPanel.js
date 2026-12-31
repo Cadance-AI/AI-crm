@@ -14,6 +14,7 @@ import {
   Users,
 } from "lucide-react";
 import api from "@/lib/api";
+import { membershipIsCurrent } from "@/lib/membershipCoverage";
 import { ALL_CUSTOMERS_URL, ALL_ENROLLMENTS_URL, getShared } from "@/lib/picker-lists";
 import { toast } from "@/components/ui/toast";
 import { turnOnAutopay } from "@/components/payments/AutopayOption";
@@ -933,12 +934,12 @@ function MembershipServiceSelector({
     }
     let cancelled = false;
     api
-      .get(`/api/customer-membership/customer/${customerId}?status=active`)
+      .get(`/api/customer-membership/customer/${customerId}?status=active&current=true`)
       .then((res) => {
         if (cancelled) return;
         const data =
           res.success && Array.isArray(res.data)
-            ? res.data.filter((m) => m.status === "active")
+            ? res.data.filter((m) => membershipIsCurrent(m))
             : [];
         setMemberships(data);
         // Auto-select if there's only one membership with one matching service

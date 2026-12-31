@@ -8,6 +8,7 @@ import { useToast } from '@/components/ui/toast'
 import * as XLSX from 'xlsx'
 import api from '@/lib/api'
 import { toCSVValue, triggerDownload, parseCSVText } from '@/lib/csv-utils'
+import { IMPORT_REASON_HINT } from '@/lib/import-reason'
 import {
   SERVICE_COLUMNS,
   UNIVERSAL_COLUMNS,
@@ -644,7 +645,8 @@ export default function CustomerMigrationImportDialog({
                       A package with only one service fits entirely on one row; if it has more than one (e.g. "12 privates + 2 parties"), list the extra ones in the <strong>Additional Services</strong> column as <code>code:sessionsTotal:sessionsTaken</code>, separated by <code>;</code> — still just one row.
                       To add a Membership for a customer, fill in the <strong>Membership Plan Name</strong> and its columns on any row for that same email/phone.
                       To add someone to an Event or Product, fill in <strong>Event Name</strong> (plus Event Product Name, Event Quantity, Event Unit Price, Event Amount Paid, etc.) on a row for that email/phone; rows with the same Event Name and Event Purchase Date become one purchase with one line per product (a row with Event Purchase Date left blank joins the purchase above it). Event types and products not yet in your catalog are created.{' '}
-                      <strong>Status</strong> can be any customer status — Active, Inactive, Archived, Group Only, Trial Scheduled, Trial Unscheduled, Trial No-Show or No Sale.
+                      <strong>Status</strong> can be any customer status — Active, Inactive, Archived, Group Only, Trial Scheduled, Trial Unscheduled, Trial No-Show or No Sale.{' '}
+                      <strong>Reason for Dancing</strong> is optional — use Wedding Dance, Special Event, Stay in Shape, Meet New People, Try Something New, Have Fun or one of your studio's custom reasons.
                       For a spouse/family member who's also a customer: give them their own full row (name, email/phone, studio, consent flags — same as anyone else), then on EITHER their row or the other person's row, fill in <strong>Partner Email</strong>/<strong>Partner Phone</strong> pointing at the other one. There's no separate "partner name" column — their name comes from their own row.
                     </p>
                     <div className="flex items-center gap-2">
@@ -700,7 +702,8 @@ export default function CustomerMigrationImportDialog({
                 <div className="space-y-3">
                   <p className="text-xs text-muted-foreground">
                     For adding a few customers by hand — no Legacy ID, studio, enrollments, or consent flags required.
-                    For bulk onboarding with packages/payments, use Migration Import instead.
+                    For bulk onboarding with packages/payments, use Migration Import instead.{' '}
+                    {IMPORT_REASON_HINT}
                   </p>
                   <div className="flex items-center gap-2">
                     <label className="flex items-center gap-2 px-4 py-2 border border-border rounded-lg cursor-pointer hover:bg-muted/40">
@@ -1147,6 +1150,12 @@ export default function CustomerMigrationImportDialog({
               </div>
               {quickResult.errorMessage && (
                 <p className="text-xs text-muted-foreground">First error: {quickResult.errorMessage}</p>
+              )}
+              {quickResult.warning && (
+                <div className="flex items-start gap-2 text-xs text-warning">
+                  <AlertTriangle className="h-4 w-4 shrink-0" />
+                  <span>{quickResult.warning}</span>
+                </div>
               )}
             </div>
           )}

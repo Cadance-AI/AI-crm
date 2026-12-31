@@ -6,6 +6,7 @@ import { getSelectedBranch, setSelectedBranch } from '@/lib/auth'
 import { isSuperAdmin } from '@/lib/permissions'
 import api from '@/lib/api'
 import { cn } from '@/lib/utils'
+import { TRIAL_STUDIO_ADDED_EVENT } from '@/lib/trial'
 
 export default function BranchSelector() {
   const [open, setOpen] = useState(false)
@@ -18,6 +19,12 @@ export default function BranchSelector() {
     const savedBranch = getSelectedBranch()
     setSelected(savedBranch)
     loadBranches()
+    const reload = () => {
+      setSelected(getSelectedBranch())
+      loadBranches()
+    }
+    window.addEventListener(TRIAL_STUDIO_ADDED_EVENT, reload)
+    return () => window.removeEventListener(TRIAL_STUDIO_ADDED_EVENT, reload)
   }, [])
 
   async function loadBranches() {

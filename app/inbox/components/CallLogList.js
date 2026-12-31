@@ -25,7 +25,7 @@ function statusTone(status) {
   return 'bg-muted text-muted-foreground border-border'
 }
 
-function HumanRecordingPlayer({ callRecordId, recordingPath = 'human-call' }) {
+export function HumanRecordingPlayer({ callRecordId, recordingPath = 'human-call' }) {
   const [audioUrl, setAudioUrl] = useState(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState(null)
