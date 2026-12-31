@@ -25,6 +25,7 @@ import { countLessons, isCountedEvent } from "@/lib/lesson-counts";
 import { attendingCount, attendingNames, bookedNames } from "@/lib/classAttendance";
 import { loadCalendarEvents } from "@/lib/calendar-events";
 import { buildPackageSessionOrder, resolveEventPayment } from "@/lib/event-payment";
+import { membershipIsCurrent } from "@/lib/membershipCoverage";
 import { getCurrentUserId, getEffectiveBranch } from "@/lib/auth";
 import { isOwnScope } from "@/lib/permissions";
 
@@ -3717,11 +3718,11 @@ function CalendarPageInner() {
     api.get("/api/calendar-service?limit=200").then((res) => {
       if (res.success && Array.isArray(res.data)) setAllServices(res.data);
     });
-    api.get("/api/customer-membership?status=active&limit=1000").then((res) => {
+    api.get("/api/customer-membership?status=active&current=true&limit=1000").then((res) => {
       if (!res.success || !Array.isArray(res.data)) return;
       const set = new Set();
       res.data.forEach((m) => {
-        if (m.status !== "active") return;
+        if (!membershipIsCurrent(m)) return;
         const cid = String(m.customerID?._id ?? m.customerID ?? "");
         (m.services || []).forEach((s) => {
           if (cid && s.serviceCode) set.add(`${cid}::${s.serviceCode}`);
