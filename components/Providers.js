@@ -14,6 +14,7 @@ import TerminalChargeTracker from '@/components/payments/TerminalChargeTracker'
 import LiveCallHost from '@/components/human-queue/LiveCallHost'
 import { useTrial } from '@/lib/hooks/useTrial'
 import { isPublicRoute } from '@/lib/permissions'
+import HelpChat from '@/components/help-chat/HelpChat'
 
 // Pages format dates while they render, so the studio timezone has to be known before
 // they mount — otherwise their first render uses the viewer's zone and never redoes it.
@@ -88,6 +89,7 @@ export default function Providers({ children }) {
           <StudioTimezoneGate>{children}</StudioTimezoneGate>
           <ThemedToaster />
           <BackgroundHosts />
+          <HelpChat />
         </InboxHeaderProvider>
       </SWRConfig>
     </ThemeProvider>

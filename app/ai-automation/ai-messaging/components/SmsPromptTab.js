@@ -199,9 +199,41 @@ function ViewDialog({ open, onClose, prompt }) {
 
 // ─── Agent model selector (tool-calling text agent) ───────────────────────────
 
-// Temporarily OpenAI-only (cheap / balanced / premium) while only an OpenAI
-// key is configured — mirrors TEXT_AGENT_MODELS in aiSettings.model.js.
+// OpenAI-only while only an OpenAI key is configured — mirrors TEXT_AGENT_MODELS in
+// aiSettings.model.js. `legacy` models are shown only to a studio still using one.
 const TEXT_AGENT_MODELS = [
+  {
+    value: 'gpt-5.6-terra',
+    label: 'GPT-5.6 Terra',
+    provider: 'OpenAI · Default',
+    icon: Sparkles,
+    iconClass: 'text-primary',
+    price: '$2 / $12 per 1M tokens',
+  },
+  {
+    value: 'gpt-6.1-terra',
+    label: 'GPT-6.1 Terra',
+    provider: 'OpenAI',
+    icon: Sparkles,
+    iconClass: 'text-primary',
+    price: '$1 / $5 per 1M tokens',
+  },
+  {
+    value: 'gpt-6-sol',
+    label: 'GPT-6 Sol',
+    provider: 'OpenAI',
+    icon: Crown,
+    iconClass: 'text-brand',
+    price: '$2 / $10 per 1M tokens',
+  },
+  {
+    value: 'gpt-6-luna',
+    label: 'GPT-6 Luna',
+    provider: 'OpenAI',
+    icon: DollarSign,
+    iconClass: 'text-warning',
+    price: '$0.10 / $0.50 per 1M tokens',
+  },
   {
     value: 'gpt-5.6-luna',
     label: 'GPT-5.6 Luna',
@@ -209,14 +241,7 @@ const TEXT_AGENT_MODELS = [
     icon: DollarSign,
     iconClass: 'text-warning',
     price: '$0.20 / $1.20 per 1M tokens',
-  },
-  {
-    value: 'gpt-5.6-terra',
-    label: 'GPT-5.6 Terra',
-    provider: 'OpenAI',
-    icon: Sparkles,
-    iconClass: 'text-primary',
-    price: '$2 / $12 per 1M tokens',
+    legacy: true,
   },
   {
     value: 'gpt-5.6-sol',
@@ -225,6 +250,7 @@ const TEXT_AGENT_MODELS = [
     icon: Crown,
     iconClass: 'text-brand',
     price: '$5 / $30 per 1M tokens',
+    legacy: true,
   },
 ]
 
@@ -319,11 +345,11 @@ function AgentSetupSelector() {
         {open && (
           <div className="mt-4 border-t border-border/80 pt-4">
             <p className="mb-4 text-xs text-muted-foreground">
-              Choose which model powers SMS and email replies for this studio.
+              Choose which model powers SMS and email replies. It applies to every studio in your organization.
               Change takes effect on the next conversation.
             </p>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-              {TEXT_AGENT_MODELS.map(({ value, label, provider, icon: Icon, iconClass, price }) => {
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+              {TEXT_AGENT_MODELS.filter((m) => !m.legacy || m.value === textAgentModel).map(({ value, label, provider, icon: Icon, iconClass, price }) => {
                 const isSelected = textAgentModel === value
                 return (
                   <button
