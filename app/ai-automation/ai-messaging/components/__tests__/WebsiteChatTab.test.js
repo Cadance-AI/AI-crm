@@ -81,7 +81,8 @@ describe('WebsiteChatTab', () => {
     expect(await screen.findByLabelText('Embed code')).toHaveTextContent('data-location="b"')
     expect(screen.getByText(/The same Kira who answers your texts/)).toBeInTheDocument()
     expect(screen.getByText(/The chat is off for Studio B/)).toBeInTheDocument()
-    expect(screen.queryByText('open the test page')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Open the test website' })).toBeDisabled()
+    expect(screen.getByText(/Switch on the chat for Studio B/)).toBeInTheDocument()
   })
 
   it('gives each studio its own code and its own greeting', async () => {
@@ -103,7 +104,7 @@ describe('WebsiteChatTab', () => {
     fireEvent.click(screen.getByLabelText('Website chat for Studio B'))
     await waitFor(() => expect(api.patch).toHaveBeenCalledWith('/api/web-chat/settings/b', { enabled: true }))
     await waitFor(() => expect(screen.queryByText(/The chat is off for/)).toBeNull())
-    expect(screen.getByText('open the test page')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Open the test website' }).getAttribute('href')).toMatch(/^\/chat-test\?location=b/)
     expect(toast.success).toHaveBeenCalledWith('Website chat is on', { description: 'Kira answers website visitors for Studio B.' })
   })
 

@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Check, Copy, Monitor, Smartphone } from 'lucide-react'
+import { Check, Copy, ExternalLink, Monitor, Smartphone } from 'lucide-react'
 import { TabsContent } from '@/components/ui/tabs'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -190,7 +190,7 @@ export default function WebsiteChatTab({ activeView, workingLocationID }) {
       <div className="mb-6">
         <h2 className="mb-1 text-2xl font-semibold tracking-tight text-foreground">Website chat</h2>
         <p className="text-sm text-muted-foreground">
-          The same {agentName} who answers your texts, on your website. Each studio has its own code for its own website, answered with that studio's prompt, knowledge base and playbook. Every visitor who writes becomes a lead in your inbox.
+          The same {agentName} who answers your texts, on your website. Each studio has its own code for its own website, answered with that studio's prompt, knowledge base and playbook. Visitors stay anonymous and their chat is deleted after a day. If they confirm a mobile number or email with a code, they and their chat are added to your inbox.
         </p>
       </div>
 
@@ -385,7 +385,36 @@ export default function WebsiteChatTab({ activeView, workingLocationID }) {
             </section>
           </div>
 
-          <div className="min-w-0 space-y-3 self-start lg:sticky lg:top-4">
+          <div className="min-w-0 space-y-4 self-start lg:sticky lg:top-4">
+            {studio && (
+              <div className={card}>
+                <div className="space-y-1">
+                  <h3 className="text-base font-semibold text-foreground">Chat with {agentName} on a test website</h3>
+                  <p className="text-xs text-muted-foreground">
+                    A pretend {studio.name} website with the live chat on it, in the look you chose. Chats there are real: confirming a number or email sends a real code, creates a lead and can bring up real payment links.
+                  </p>
+                </div>
+                {studio.enabled ? (
+                  <a
+                    href={testUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex h-10 items-center gap-2 rounded-md bg-brand px-4 text-sm font-medium text-brand-foreground transition-colors hover:bg-brand-dark focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                  >
+                    <ExternalLink className="h-4 w-4" />
+                    Open the test website
+                  </a>
+                ) : (
+                  <>
+                    <Button variant="outline" disabled>
+                      <ExternalLink className="h-4 w-4" />
+                      Open the test website
+                    </Button>
+                    <p className="text-xs text-amber-600 dark:text-amber-400">Switch on the chat for {studio.name} in the studio list first.</p>
+                  </>
+                )}
+              </div>
+            )}
             <div className="flex items-center justify-between gap-3">
               <h3 className="text-base font-semibold text-foreground">Preview</h3>
               <div className="flex gap-1 rounded-full bg-muted p-1" role="group" aria-label="Preview size">
@@ -412,16 +441,7 @@ export default function WebsiteChatTab({ activeView, workingLocationID }) {
                 </p>
               )}
             </div>
-            <p className="text-xs text-muted-foreground">
-              The preview shows the look only and doesn&apos;t use the AI.
-              {testUrl && studio.enabled && (
-                <>
-                  {' '}To talk to {agentName} at {studio.name} for real,{' '}
-                  <a href={testUrl} target="_blank" rel="noreferrer" className="font-medium text-brand underline">open the test page</a>.
-                  {' '}Chats there create real leads.
-                </>
-              )}
-            </p>
+            <p className="text-xs text-muted-foreground">The preview shows the look only and doesn&apos;t use the AI.</p>
           </div>
         </div>
       )}

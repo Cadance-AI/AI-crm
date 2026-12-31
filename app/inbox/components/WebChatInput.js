@@ -42,7 +42,7 @@ export default function WebChatInput({ onSendMessage, sending = false }) {
         </Button>
       </div>
       <p className="mt-1.5 text-[11px] text-muted-foreground">
-        They only see this if they still have the chat open or come back to your site. Replying turns the AI off for this contact.
+        They see this in the chat on your site, which closes a day after its last message. Replying turns the AI off for this contact.
       </p>
     </div>
   )
