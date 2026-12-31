@@ -28,6 +28,7 @@ import { openCheckoutTab, navigateCheckoutTab, closeCheckoutTab, CHECKOUT_TOAST 
 import { PAYMENT_METHODS_WITH_SAVED_CARD } from "@/lib/paymentMethods";
 import PaymentMethodPicker from "@/components/payments/PaymentMethodPicker";
 import TerminalDeviceField, { terminalTipPayload } from "@/components/payments/TerminalDeviceField";
+import { useDefaultPaymentMethod, useHasTerminal } from "@/components/payments/useDefaultPaymentMethod";
 import SavedCardField from "@/components/payments/SavedCardField";
 import CheckNumberField from "@/components/payments/CheckNumberField";
 import { resolveLocationID } from "@/app/settings/payments/clover/useCloverConnection";
@@ -66,7 +67,8 @@ function AdjustWalletDialog({ open, mode, customerID, locationID, onClose, onSuc
   const [amount, setAmount] = useState("");
   const [note, setNote] = useState("");
   const [description, setDescription] = useState("");
-  const [method, setMethod] = useState("terminal");
+  const terminalAvailable = useHasTerminal(locationID, { enabled: Boolean(open) && mode === "add" });
+  const [method, setMethod, resetMethod] = useDefaultPaymentMethod(terminalAvailable, ADD_MONEY_METHODS);
   const [deviceID, setDeviceID] = useState("");
   const [savedCardID, setSavedCardID] = useState("");
   const [checkNumber, setCheckNumber] = useState("");
@@ -95,7 +97,7 @@ function AdjustWalletDialog({ open, mode, customerID, locationID, onClose, onSuc
     setAmount("");
     setNote("");
     setDescription("");
-    setMethod("terminal");
+    resetMethod();
     setDeviceID("");
     setSavedCardID("");
     setCheckNumber("");

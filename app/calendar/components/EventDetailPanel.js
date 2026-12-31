@@ -13,6 +13,10 @@ import {
 } from "lucide-react";
 import api from "@/lib/api";
 import { ALL_CUSTOMERS_URL, ALL_ENROLLMENTS_URL, getShared } from "@/lib/picker-lists";
+import {
+  membershipCustomerIdsForGroupEvent,
+  packageCustomerIdsForGroupEvent,
+} from "@/lib/groupClassEligibility";
 import { hasPermission } from "@/lib/permissions";
 import { studioWallTimeToUtcISO, utcToStudioWallTime } from "@/lib/studio-time";
 import { formatStudioDate, formatStudioTime } from "@/lib/studioLocalDate";
@@ -483,35 +487,24 @@ function GroupStudentRoster({
         api.get(ALL_CUSTOMERS_URL),
         api.get(ALL_ENROLLMENTS_URL),
         api.get("/api/calendar-service?limit=200"),
-        api.get("/api/customer-membership?status=active&limit=500"),
+        api.get("/api/customer-membership?status=active&current=true&limit=500"),
       ]);
     const groupCodes = new Set(
       (servicesRes.success ? servicesRes.data : [])
         .filter((s) => s.type === "group")
         .map((s) => s.serviceCode),
     );
-    const ids = new Set();
+    // A student can be added only if they hold credit for THIS class's service. Matching
+    // any group-type service let someone with only Practice Party credit (a separate
+    // group service) appear for a Group Class they have none left for; their booking
+    // would then be charged against the class's own service and have no credit.
+    // Only an event with no service of its own falls back to "any group service".
+    const ids = packageCustomerIdsForGroupEvent(
+      pkgRes.success ? pkgRes.data : [],
+      { serviceCode, groupServiceCodes: groupCodes },
+    );
     const sMap = {};
     (pkgRes.success ? pkgRes.data : []).forEach((enrollment) => {
-      const pkgServices = enrollment.package?.services ?? [];
-      const isActive =
-        enrollment.status === "active" && enrollment.package?.status === "active";
-      // A student can be added only if they hold credit for THIS class's service. Matching
-      // any group-type service let someone with only Practice Party credit (a separate
-      // group service) appear for a Group Class they have none left for; their booking
-      // would then be charged against the class's own service and have no credit.
-      // Only an event with no service of its own falls back to "any group service".
-      const coversThisEvent = (s) =>
-        serviceCode ? s.serviceCode === serviceCode : groupCodes.has(s.serviceCode);
-      if (
-        isActive &&
-        pkgServices.some((s) => coversThisEvent(s) && (s.sessionsRemaining ?? 0) > 0)
-      ) {
-        const cid = String(
-          enrollment.customerID?._id ?? enrollment.customerID ?? "",
-        );
-        if (cid) ids.add(cid);
-      }
       // Build sessions-remaining map for this event's service
       if (
         serviceCode &&
@@ -544,19 +537,15 @@ function GroupStudentRoster({
     setGroupCustomerIds(ids);
     setSessionMap(sMap);
 
-    // Membership customers — those with an active membership covering this event's serviceCode
-    const membershipIds = new Set();
-    (membershipRes.success ? membershipRes.data : []).forEach((m) => {
-      if (m.status !== "active") return;
-      const covers = (m.services || []).some(
-        (s) => !serviceCode || s.serviceCode === serviceCode,
-      );
-      if (covers) {
-        const cid = String(m.customerID?._id ?? m.customerID ?? "");
-        if (cid) membershipIds.add(cid);
-      }
-    });
-    setMembershipCustomerIds(membershipIds);
+    // Membership customers — those with a membership that is still current and
+    // still has credit for this event's service. Status "active" alone is not
+    // enough: an auto-renew membership stays active after its expiry date.
+    setMembershipCustomerIds(
+      membershipCustomerIdsForGroupEvent(
+        membershipRes.success ? membershipRes.data : [],
+        serviceCode,
+      ),
+    );
 
     if (customersRes.success) setAllCustomers(customersRes.data);
   };

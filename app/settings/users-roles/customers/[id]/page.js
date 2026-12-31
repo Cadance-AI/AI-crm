@@ -1070,6 +1070,9 @@ function PaymentSchedule({
   const reconciledRef = useRef(null);
   useEffect(() => {
     if (billingType !== "flexible" || !plan || plan.status !== "active" || outstanding == null) return;
+    // A payment in progress is still in `outstanding` but not in the pending rows. That is
+    // not drift: correcting it would move the amount being charged onto a later payment.
+    if (plan.installments.some((i) => i.status === "payment_pending")) return;
     const pending = plan.installments.map((i, idx) => ({ ...i, idx })).filter((i) => i.status === "pending");
     if (pending.length === 0) return;
     const pendingSum = pending.reduce((sum, i) => sum + Number(i.amount || 0), 0);

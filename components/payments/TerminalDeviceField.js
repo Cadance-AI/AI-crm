@@ -5,6 +5,8 @@ import api from '@/lib/api'
 import { useCloverDevices } from '@/app/settings/payments/clover/useCloverDevices'
 import { resolveLocationID } from '@/app/settings/payments/clover/useCloverConnection'
 
+const NO_DEVICES = []
+
 /** Spread into a terminal payment payload. The reader always shows its own tip screen. */
 export function terminalTipPayload() {
   return {}
@@ -25,16 +27,23 @@ export default function TerminalDeviceField({
   deviceID,
   onDeviceChange,
   className,
+  /** For charges only a Stripe reader can take. */
+  stripeOnly = false,
 }) {
-  const { devices, loading } = useCloverDevices(locationID)
+  const clover = useCloverDevices(stripeOnly ? null : locationID)
+  const devices = stripeOnly ? NO_DEVICES : clover.devices
+  const loading = stripeOnly ? false : clover.loading
   const resolved = resolveLocationID(locationID)
   const [stripeReaders, setStripeReaders] = useState(null)
+  const [readersFor, setReadersFor] = useState(null)
 
   useEffect(() => {
     if (method !== 'terminal' || !resolved || (devices && devices.length > 0)) { setStripeReaders(null); return }
     let cancelled = false
     api.get(`/api/payments/stripe/readers?locationID=${encodeURIComponent(resolved)}`).then((res) => {
-      if (!cancelled) setStripeReaders(res.success && Array.isArray(res.data) ? res.data : [])
+      if (cancelled) return
+      setStripeReaders(res.success && Array.isArray(res.data) ? res.data : [])
+      setReadersFor(resolved)
     })
     return () => { cancelled = true }
   }, [method, resolved, devices])
@@ -43,11 +52,17 @@ export default function TerminalDeviceField({
     ? devices.map((d) => ({ id: d._id, label: d.name || d.deviceId }))
     : (stripeReaders || []).map((r) => ({ id: r._id, label: r.label || r.readerId }))
 
+  // A reader picked for another location must not be charged for this one.
+  const settled = !loading && (!resolved || devices.length > 0 || (stripeReaders !== null && readersFor === resolved))
+  const staleDevice = Boolean(deviceID) && settled && !options.some((o) => String(o.id) === String(deviceID))
+
   // One terminal is not a choice — preselect it so staff are not made to pick the only
   // option. Runs only while nothing is chosen, so it never overrides a selection.
   useEffect(() => {
-    if (method === 'terminal' && options.length === 1 && !deviceID) onDeviceChange(options[0].id)
-  }, [method, options, deviceID, onDeviceChange])
+    if (method !== 'terminal') return
+    if (staleDevice) onDeviceChange(options.length === 1 ? options[0].id : '')
+    else if (options.length === 1 && !deviceID) onDeviceChange(options[0].id)
+  }, [method, options, deviceID, onDeviceChange, staleDevice])
 
   if (method !== 'terminal') return null
 
