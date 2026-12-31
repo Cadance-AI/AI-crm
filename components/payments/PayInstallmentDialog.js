@@ -36,6 +36,7 @@ import WalletShortfallField, {
   walletPaymentFields,
 } from "@/components/payments/WalletShortfallField";
 import TerminalDeviceField, { terminalTipPayload } from "@/components/payments/TerminalDeviceField";
+import { useDefaultPaymentMethod, useHasTerminal } from "@/components/payments/useDefaultPaymentMethod";
 import SavedCardField from "@/components/payments/SavedCardField";
 import CheckNumberField from "@/components/payments/CheckNumberField";
 import PaymentMethodPicker from "@/components/payments/PaymentMethodPicker";
@@ -64,8 +65,10 @@ export default function PayInstallmentDialog({
   locationID,
   onSuccess,
 }) {
-  const [method, setMethod] = useState("cash");
-  const [shortfallMethod, setShortfallMethod] = useState("cash");
+  const chargeLocation = locationID || plan?.locationID || plan?.customerID?.locationID;
+  const terminalAvailable = useHasTerminal(chargeLocation, { enabled: Boolean(open) });
+  const [method, setMethod, resetMethod] = useDefaultPaymentMethod(terminalAvailable);
+  const [shortfallMethod, setShortfallMethod, resetShortfallMethod] = useDefaultPaymentMethod(terminalAvailable, SHORTFALL_METHODS_WITH_TERMINAL);
   const [walletBalance, setWalletBalance] = useState(0);
   const [amount, setAmount] = useState("");
   const [paymentDate, setPaymentDate] = useState(todayDateInput);
@@ -125,6 +128,14 @@ export default function PayInstallmentDialog({
     setDeviceID("");
     setSavedCardID("");
   }, [installment]);
+
+  // Each installment opened starts from the default method.
+  const installmentKey = open && plan ? `${plan._id}:${installmentIndex}` : null;
+  useEffect(() => {
+    if (!installmentKey) return;
+    resetMethod();
+    resetShortfallMethod();
+  }, [installmentKey, resetMethod, resetShortfallMethod]);
 
   function validatedAmount() {
     const num = Number(amount);
@@ -332,7 +343,7 @@ export default function PayInstallmentDialog({
 
           <TerminalDeviceField
             method={paymentFields.method}
-            locationID={locationID}
+            locationID={chargeLocation}
             deviceID={deviceID}
             onDeviceChange={setDeviceID}
           />

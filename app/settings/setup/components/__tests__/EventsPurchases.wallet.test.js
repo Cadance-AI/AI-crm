@@ -47,7 +47,8 @@ describe('Events & Products: Wallet is a payment method', () => {
     await openToPayment()
     fireEvent.click(walletButton())
     expect(screen.getByLabelText('From wallet')).toHaveValue(700)
-    expect([...screen.getByLabelText('Collect the rest by').options].map((option) => option.value)).toContain('terminal')
+    // No location, so no reader: the rest defaults to Cash.
+    expect(screen.getByLabelText('Collect the rest by')).toHaveValue('cash')
     fireEvent.change(screen.getByLabelText('Collect the rest by'), { target: { value: 'cash' } })
     fireEvent.click(screen.getByRole('button', { name: /Create & record payment/ }))
     await waitFor(() => expect(post('/api/payment')).toBeTruthy())

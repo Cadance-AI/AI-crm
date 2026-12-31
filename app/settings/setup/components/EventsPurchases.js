@@ -37,6 +37,7 @@ import LocationSelector from '@/components/shared/LocationSelector'
 import SavedCardField from '@/components/payments/SavedCardField'
 import CheckNumberField from '@/components/payments/CheckNumberField'
 import TerminalDeviceField, { terminalTipPayload } from '@/components/payments/TerminalDeviceField'
+import { methodWithoutCharge, useDefaultPaymentMethod, useHasTerminal } from '@/components/payments/useDefaultPaymentMethod'
 import PaymentMethodPicker from '@/components/payments/PaymentMethodPicker'
 import { SendLinkChannelPicker, sendPaymentLink } from '@/components/payments/SendPaymentLinkMenu'
 import { PAYMENT_METHODS_WITH_SAVED_CARD, SHARE_LINK_METHOD, SHORTFALL_METHODS, SHORTFALL_METHODS_WITH_TERMINAL } from '@/lib/paymentMethods'
@@ -46,6 +47,8 @@ import WalletShortfallField, { walletShortfall } from '@/components/payments/Wal
 const PURCHASE_PAY_METHODS = [...PAYMENT_METHODS_WITH_SAVED_CARD, SHARE_LINK_METHOD]
 // A plan's card/ACH charge takes the whole installment, so only these can share one with the wallet.
 const PLAN_SHORTFALL_METHODS = SHORTFALL_METHODS_WITH_TERMINAL.filter((m) => ['cash', 'cheque', 'terminal'].includes(m.value))
+// Tip rows accept only these; anything else would fail after the payment was taken.
+const TIP_METHOD_FOR = { cash: 'cash', cheque: 'cheque', card: 'card', saved_card: 'card', ach: 'online' }
 import { useCardProcessor } from '@/app/settings/payments/useCardProcessor'
 
 const money = (n) => `$${Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
@@ -707,14 +710,21 @@ export function CreateEventPurchaseDialog({ open, onClose, onCreated, initialCus
   // Billing
   const [billingType, setBillingType] = useState('one_time') // one_time | payment_plan | flexible
   const [collectNow, setCollectNow] = useState(true)
-  const [payMethod, setPayMethod] = useState('terminal') // cash | card | ach | terminal | cheque | other | saved_card | link
+  // A customer opened from a profile carries only an id and name, so fall back to the
+  // loaded customer list for the location the saved-card lookup needs.
+  const chargeLocation =
+    customer?.locationID ?? customers.find((c) => String(c._id) === String(customer?._id))?.locationID
+  const terminalAvailable = useHasTerminal(chargeLocation, { enabled: open })
+  // cash | card | ach | terminal | cheque | other | saved_card | link
+  const [payMethod, setPayMethod, resetPayMethod] = useDefaultPaymentMethod(terminalAvailable, PURCHASE_PAY_METHODS)
   const [linkChannel, setLinkChannel] = useState('email')
   const isLink = payMethod === SHARE_LINK_METHOD.value
   const [savedCardID, setSavedCardID] = useState('')
   const [deviceID, setDeviceID] = useState('')
   const [checkNumber, setCheckNumber] = useState('')
   const [collectDate, setCollectDate] = useState(todayISO())
-  const [shortfallMethod, setShortfallMethod] = useState('terminal')
+  const shortfallMethods = billingType === 'one_time' ? SHORTFALL_METHODS_WITH_TERMINAL : PLAN_SHORTFALL_METHODS
+  const [shortfallMethod, setShortfallMethod, resetShortfallMethod] = useDefaultPaymentMethod(terminalAvailable, shortfallMethods)
   const [walletAmount, setWalletAmount] = useState('')
   const [walletBalance, setWalletBalance] = useState(null)
   // tip
@@ -736,8 +746,8 @@ export function CreateEventPurchaseDialog({ open, onClose, onCreated, initialCus
     setCustomer(initialCustomerID ? { _id: initialCustomerID, name: initialCustomerName || '' } : null)
     setCustomerQuery(''); setEventTypeID(''); setTemplateID('')
     setName(''); setItems([]); setSaveAsTemplate(false); setPurchaseDate(todayISO()); setNotes('')
-    setBillingType('one_time'); setCollectNow(true); setPayMethod('terminal'); setLinkChannel('email'); setSavedCardID(''); setDeviceID(''); setCheckNumber(''); setCollectDate(todayISO())
-    setShortfallMethod('terminal'); setWalletAmount(''); setWalletBalance(null)
+    setBillingType('one_time'); setCollectNow(true); resetPayMethod(); setLinkChannel('email'); setSavedCardID(''); setDeviceID(''); setCheckNumber(''); setCollectDate(todayISO())
+    resetShortfallMethod(); setWalletAmount(''); setWalletBalance(null)
     setTipEnabled(false); setTipTeacherID(''); setTipAmount('')
     setPlanCount('3'); setPlanFreq('monthly'); setPlanStart(todayISO())
     setFlexInitialAmount('0'); setFlexInitialDate(todayISO()); setFlexFuturePayments([{ _key: 'fp-0', dueDate: '', amount: '' }])
@@ -760,7 +770,7 @@ export function CreateEventPurchaseDialog({ open, onClose, onCreated, initialCus
       if (c.success) setCustomers(Array.isArray(c.data) ? c.data : [])
       if (tch.success) setTeachers(Array.isArray(tch.data) ? tch.data : [])
     })
-  }, [open, initialCustomerID, initialCustomerName])
+  }, [open, initialCustomerID, initialCustomerName, resetPayMethod, resetShortfallMethod])
 
   useEffect(() => {
     if (!customer?._id) { setWalletBalance(null); return }
@@ -807,10 +817,12 @@ export function CreateEventPurchaseDialog({ open, onClose, onCreated, initialCus
   // What is collected today: the full balance, the first installment, or the flexible
   // initial payment. The wallet can pay any of them, in full or in part.
   const firstCollect = billingType === 'one_time' ? payable : isPlan ? Math.round(perInstallment * 100) / 100 : flexInitialAmountN
+  // Whether any money moves today; a free purchase or a $0 initial payment moves none.
+  const collectsToday = payable > 0 && collectNow && firstCollect > 0
   const paysByWallet = payMethod === 'wallet'
   const walletSplit = walletShortfall(walletBalance, firstCollect, walletAmount)
-  const walletApplied = paysByWallet && collectNow && !isLink ? walletSplit.walletApplied : 0
-  const walletOver = paysByWallet && walletSplit.over
+  const walletApplied = paysByWallet && collectsToday && !isLink ? walletSplit.walletApplied : 0
+  const walletOver = paysByWallet && collectsToday && walletSplit.over
   const methodCharge = Math.max(0, firstCollect - walletApplied)
   // What actually goes to the backend: Wallet itself is sent as walletAmount, and the
   // method is whatever collects the rest (cash when the wallet covers it all).
@@ -851,9 +863,9 @@ export function CreateEventPurchaseDialog({ open, onClose, onCreated, initialCus
     if (!name.trim()) { toast.error('Enter a purchase name'); return }
     const lineItems = items.filter((li) => (li.name || '').trim())
     if (lineItems.length === 0) { toast.error('Add at least one line item'); return }
-    if (payable > 0 && collectsBySavedCard && !savedCardID) { toast.error('Select a saved card'); return }
-    if (payable > 0 && collectNow && achNotAvailable) { toast.error('ACH needs Stripe — connect it in Settings → Integrations.'); return }
-    if (payable > 0 && collectNow && terminalDeviceMissing) { toast.error('Select a terminal device'); return }
+    if (savedCardMissing) { toast.error('Select a saved card'); return }
+    if (collectsToday && achNotAvailable) { toast.error('ACH needs Stripe — connect it in Settings → Integrations.'); return }
+    if (terminalDeviceMissing) { toast.error('Select a terminal device'); return }
     if (isFlex && flexInitialAmountN > 0 && !flexInitialDate) { toast.error('Please set the initial payment date'); return }
     if (isFlex && flexFuturePayments.some((row) => Number(row.amount) > 0 && !row.dueDate)) {
       toast.error('Every future payment needs a due date')
@@ -884,8 +896,8 @@ export function CreateEventPurchaseDialog({ open, onClose, onCreated, initialCus
           toast.success('Events & products created')
           await sendPaymentLink({ customerID: customer._id, target: { kind: 'purchase', purchaseID: purchase._id }, channel: linkChannel })
         } else if (collectNow && !walletOver) {
-          const tip = tipEnabled && tipTeacherID && Number(tipAmount) > 0
-            ? { teacherID: tipTeacherID, amount: Number(tipAmount), method: chargeMethod === 'card' ? 'card' : chargeMethod }
+          const tip = tipEnabled && tipTeacherID && Number(tipAmount) > 0 && !chargesTerminal
+            ? { teacherID: tipTeacherID, amount: Number(tipAmount), method: TIP_METHOD_FOR[chargeMethod] || 'other' }
             : undefined
           const payRes = await api.post('/api/payment', {
             customerID: customer._id, purchaseID: purchase._id, type: 'event_purchase',
@@ -907,8 +919,17 @@ export function CreateEventPurchaseDialog({ open, onClose, onCreated, initialCus
       } else {
         // payment_plan or flexible → build a payment plan
         let billing
+        const effectiveCollectNow = isPlan ? collectNow : flexInitialAmountN > 0 && collectNow
+        const planMethod = effectiveCollectNow ? chargeMethod : methodWithoutCharge(chargeMethod)
+        const planPayment = {
+          method: planMethod,
+          collectDate,
+          ...(planMethod === 'saved_card' ? { savedCardID } : {}),
+          ...(planMethod === 'cheque' ? { checkNumber } : {}),
+          ...(planMethod === 'terminal' ? { deviceID, ...terminalTipPayload() } : {}),
+        }
         if (isPlan) {
-          billing = { numberOfInstallments: planCountN, frequency: planFreq, startDate: planStart, method: chargeMethod, collectDate, ...(chargeMethod === 'saved_card' ? { savedCardID } : {}), ...(chargeMethod === 'cheque' ? { checkNumber } : {}), ...(chargeMethod === 'terminal' ? { deviceID, ...terminalTipPayload() } : {}) }
+          billing = { numberOfInstallments: planCountN, frequency: planFreq, startDate: planStart, ...planPayment }
         } else {
           const scheduleRows = [
             ...(flexInitialAmountN > 0 ? [{ dueDate: flexInitialDate, amount: flexInitialAmountN }] : []),
@@ -916,10 +937,9 @@ export function CreateEventPurchaseDialog({ open, onClose, onCreated, initialCus
               .filter((r) => r.dueDate && Number(r.amount) > 0)
               .map((r) => ({ dueDate: r.dueDate, amount: Number(r.amount) })),
           ]
-          billing = { customInstallments: scheduleRows, method: chargeMethod, collectDate, ...(chargeMethod === 'saved_card' ? { savedCardID } : {}), ...(chargeMethod === 'cheque' ? { checkNumber } : {}), ...(chargeMethod === 'terminal' ? { deviceID, ...terminalTipPayload() } : {}) }
+          billing = { customInstallments: scheduleRows, ...planPayment }
         }
         if (walletApplied > 0) billing.walletAmount = walletApplied
-        const effectiveCollectNow = isPlan ? collectNow : flexInitialAmountN > 0 && collectNow
         // "link" is not a method the backend records: the plan is created uncollected and
         // its first installment (flexible: the initial payment) goes out as a link.
         if (isLink) billing.method = undefined
@@ -945,17 +965,14 @@ export function CreateEventPurchaseDialog({ open, onClose, onCreated, initialCus
     } finally { setSaving(false) }
   }
 
-  // A customer opened from a profile carries only an id and name, so fall back to the
-  // loaded customer list for the location the saved-card lookup needs.
-  const chargeLocation =
-    customer?.locationID ?? customers.find((c) => String(c._id) === String(customer?._id))?.locationID
   // ACH is Stripe-only hosted checkout — Clover has no ACH product, same guard as
   // every other payment form (PaymentDueCard, NewEnrollmentPackageInline, …).
   const { provider: cardProvider } = useCardProcessor(chargeLocation)
   const achNotAvailable = chargeMethod === 'ach' && cardProvider !== 'stripe'
-  const collectsBySavedCard = chargeMethod === 'saved_card' && collectNow
+  const collectsBySavedCard = chargeMethod === 'saved_card' && collectsToday
   const savedCardMissing = collectsBySavedCard && !savedCardID
-  const terminalDeviceMissing = chargeMethod === 'terminal' && collectNow && !deviceID
+  const chargesTerminal = chargeMethod === 'terminal' && collectsToday
+  const terminalDeviceMissing = chargesTerminal && !deviceID
 
   const canProceed = customer && name.trim() && items.some((li) => (li.name || '').trim())
 
@@ -1144,7 +1161,7 @@ export function CreateEventPurchaseDialog({ open, onClose, onCreated, initialCus
                       onWalletAmountChange={setWalletAmount}
                       shortfallMethod={shortfallMethod}
                       onShortfallMethodChange={setShortfallMethod}
-                      methods={billingType === 'one_time' ? SHORTFALL_METHODS_WITH_TERMINAL : PLAN_SHORTFALL_METHODS}
+                      methods={shortfallMethods}
                     />
                   )}
                   {isLink && (
@@ -1161,7 +1178,7 @@ export function CreateEventPurchaseDialog({ open, onClose, onCreated, initialCus
                     </p>
                   )}
                   <TerminalDeviceField
-                    method={chargeMethod}
+                    method={chargesTerminal ? 'terminal' : ''}
                     locationID={chargeLocation}
                     deviceID={deviceID}
                     onDeviceChange={setDeviceID}
@@ -1193,6 +1210,9 @@ export function CreateEventPurchaseDialog({ open, onClose, onCreated, initialCus
                     <p className="text-xs text-muted-foreground">Recorded as unpaid — collect later from the customer’s Events &amp; Products tab.</p>
                   ) : isLink ? null : (
                     <>
+                      {chargesTerminal ? (
+                        <p className="text-xs text-muted-foreground">The customer can add a tip on the terminal.</p>
+                      ) : (
                       <div className="rounded-xl border border-border p-4 flex flex-col gap-3">
                         <label className="flex items-center gap-2 text-sm font-medium">
                           <input type="checkbox" checked={tipEnabled} onChange={(e) => setTipEnabled(e.target.checked)} />
@@ -1208,10 +1228,11 @@ export function CreateEventPurchaseDialog({ open, onClose, onCreated, initialCus
                           </div>
                         )}
                       </div>
+                      )}
 
                       <div className="rounded-xl border border-border bg-muted/30 text-sm divide-y divide-border">
                         <div className="flex justify-between px-4 py-2.5"><span className="text-muted-foreground">{walletApplied > 0 ? `Rest by ${methodLabel}` : chargeMethod === 'card' ? 'On card' : `By ${methodLabel}`}</span><span className="tabular-nums">{money(methodCharge)}</span></div>
-                        {tipEnabled && Number(tipAmount) > 0 && (
+                        {tipEnabled && !chargesTerminal && Number(tipAmount) > 0 && (
                           <div className="flex justify-between px-4 py-2.5"><span className="text-muted-foreground">Teacher tip (recorded separately)</span><span className="tabular-nums">{money(Number(tipAmount))}</span></div>
                         )}
                         <div className="flex justify-between px-4 py-3 font-semibold"><span>Total collected</span><span className="tabular-nums">{money(payable)}</span></div>
@@ -1339,9 +1360,9 @@ export function CreateEventPurchaseDialog({ open, onClose, onCreated, initialCus
                   walletOver ||
                   (isPlan && planCountN < 2) ||
                   (isFlex && (!flexBalanced || !flexDatesReady)) ||
-                  (collectNow && savedCardMissing) ||
-                  (collectNow && achNotAvailable) ||
-                  (collectNow && terminalDeviceMissing)
+                  savedCardMissing ||
+                  (collectsToday && achNotAvailable) ||
+                  terminalDeviceMissing
                 }
               >
                 {saving

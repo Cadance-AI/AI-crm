@@ -12,6 +12,8 @@ import ConfirmDeleteDynamicListDialog from '@/components/dynamic-list/ConfirmDel
 import { summarizeConditions } from '@/lib/dynamic-list-normalize'
 import { extractLeadReasonsList } from '@/lib/workflow-normalize'
 import { buildCustomerQueryParams } from '@/lib/customer-filter-fields'
+import { useSessionServiceOptions } from '@/lib/hooks/useSessionServiceOptions'
+import { usesSessionServices } from '@/lib/session-filter'
 
 const ENTITY_COPY = {
   customer: {
@@ -133,16 +135,20 @@ export default function SavedListsPanel({ entityType = 'lead', refreshKey = 0 })
     )
   }, [resolvedType])
 
+  const sessionServices = useSessionServiceOptions(
+    resolvedType === 'customer' && lists.some((list) => usesSessionServices(list?.conditions)),
+  )
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase()
     if (!q) return lists
     return lists.filter((list) => {
       const name = String(list?.name || '').toLowerCase()
       const description = String(list?.description || '').toLowerCase()
-      const summary = summarizeConditions(list, { leadReasons, ...lookups }, resolvedType).toLowerCase()
+      const summary = summarizeConditions(list, { leadReasons, ...lookups, sessionServices }, resolvedType).toLowerCase()
       return name.includes(q) || description.includes(q) || summary.includes(q)
     })
-  }, [lists, search, leadReasons, lookups, resolvedType])
+  }, [lists, search, leadReasons, lookups, sessionServices, resolvedType])
 
   const openList = (list) => {
     const id = list?._id || list?.id
@@ -202,7 +208,7 @@ export default function SavedListsPanel({ entityType = 'lead', refreshKey = 0 })
             const id = list?._id || list?.id
             const summary =
               list?.description?.trim() ||
-              summarizeConditions(list, { leadReasons, ...lookups }, resolvedType)
+              summarizeConditions(list, { leadReasons, ...lookups, sessionServices }, resolvedType)
             // Customer lists wait for the live count instead of flashing the stale stored one.
             const count =
               resolvedType === 'customer' && liveCounts[id] == null && !countsSettled

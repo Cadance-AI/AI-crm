@@ -32,6 +32,7 @@ import WalletShortfallField, {
   walletPaymentFields,
 } from "@/components/payments/WalletShortfallField";
 import TerminalDeviceField, { terminalTipPayload } from "@/components/payments/TerminalDeviceField";
+import { useDefaultPaymentMethod, useHasTerminal } from "@/components/payments/useDefaultPaymentMethod";
 import SavedCardField from "@/components/payments/SavedCardField";
 import CheckNumberField from "@/components/payments/CheckNumberField";
 import PaymentMethodPicker from "@/components/payments/PaymentMethodPicker";
@@ -56,9 +57,10 @@ export default function PaymentDueCard({
   const isOverdue = dueDate && outstanding > 0 && new Date(dueDate) < new Date();
   const [mode, setMode] = useState(null); // "pay" | "change-date"
   const [amount, setAmount] = useState(String(outstanding.toFixed(2)));
-  const [method, setMethod] = useState("cash");
+  const terminalAvailable = useHasTerminal(locationID, { enabled: mode === "pay" });
+  const [method, setMethod] = useDefaultPaymentMethod(terminalAvailable);
   const [paymentDate, setPaymentDate] = useState(todayDateInput);
-  const [shortfallMethod, setShortfallMethod] = useState("cash");
+  const [shortfallMethod, setShortfallMethod] = useDefaultPaymentMethod(terminalAvailable, SHORTFALL_METHODS_WITH_TERMINAL);
   const [walletBalance, setWalletBalance] = useState(0);
   const [deviceID, setDeviceID] = useState("");
   const [savedCardID, setSavedCardID] = useState("");

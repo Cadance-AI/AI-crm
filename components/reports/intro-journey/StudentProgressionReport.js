@@ -6,7 +6,7 @@ import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from '@
 import { ReportTableShell, reportTableHeadClass, reportTableCellClass } from '@/components/reports/ReportTableShell'
 import SearchableSelect from '@/components/ui/searchable-select'
 import { cn } from '@/lib/utils'
-import { money, studioDay, daysLabel, pctLabel } from './format'
+import { money, studioDay, daysLabel, pctLabel, untaughtLabel } from './format'
 
 function SummaryLine({ summary }) {
   const items = [
@@ -48,23 +48,32 @@ function leadLessonsLeft(lead) {
 
 const LESSON_TYPE_TITLE = { private: 'Privates', coaching: 'Coaching', group: 'Groups', party: 'Parties' }
 
-/** One row per lesson type: name and "4 / 5". Privates lead. */
+/** One row per lesson type: completed, scheduled, and left to schedule. Privates lead. */
 function LessonsMeter({ remaining }) {
   if (!remaining || typeof remaining !== 'object') return null
   const types = remaining.byType?.length ? remaining.byType : [{ type: 'lessons', ...remaining }]
   return (
     <div className="mt-3 border-t pt-3">
-      <p className="mb-1.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Lessons left</p>
-      <dl className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-1 text-xs">
-        {types.map((t, i) => (
-          <Fragment key={t.type}>
-            <dt className={i === 0 ? 'font-medium' : 'text-muted-foreground'}>{LESSON_TYPE_TITLE[t.type] || 'Lessons'}</dt>
-            <dd className={cn('text-right tabular-nums', i === 0 ? 'font-medium' : 'text-muted-foreground')}>
-              {t.remaining} / {t.total}
-            </dd>
-          </Fragment>
-        ))}
-      </dl>
+      <table className="w-full text-xs tabular-nums">
+        <thead>
+          <tr className="text-[11px] text-muted-foreground">
+            <th scope="col" className="pb-1 text-left font-medium">Lessons</th>
+            <th scope="col" className="pb-1 text-right font-medium">Completed</th>
+            <th scope="col" className="pb-1 text-right font-medium">Scheduled</th>
+            <th scope="col" className="pb-1 text-right font-medium">Left</th>
+          </tr>
+        </thead>
+        <tbody>
+          {types.map((t, i) => (
+            <tr key={t.type} className={i === 0 ? 'font-medium' : 'text-muted-foreground'}>
+              <th scope="row" className={cn('py-0.5 text-left', i === 0 ? 'font-medium' : 'font-normal')}>{t.total} {LESSON_TYPE_TITLE[t.type] || 'Lessons'}</th>
+              <td className="py-0.5 text-right">{t.completed ?? '—'}</td>
+              <td className="py-0.5 text-right">{t.scheduled ?? '—'}</td>
+              <td className="py-0.5 text-right">{t.remaining}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   )
 }
@@ -98,8 +107,8 @@ function JourneyRail({ steps, tz }) {
             )}
             <div
               className={cn(
-                'w-60 rounded-xl border p-3',
-                isIntro ? 'border-dashed border-border bg-background' : 'border-border bg-card shadow-sm'
+                'rounded-xl border p-3',
+                isIntro ? 'w-60 border-dashed border-border bg-background' : 'w-72 border-border bg-card shadow-sm'
               )}
             >
               <div className="flex items-start justify-between gap-2">
@@ -128,7 +137,7 @@ function JourneyRail({ steps, tz }) {
                   </ul>
                 ) : (
                   <p className="text-muted-foreground">
-                    No completed lessons yet{s.teachers[0]?.teacherName ? ` · assigned to ${s.teachers[0].teacherName}` : ''}
+                    {untaughtLabel(s)}
                   </p>
                 )}
               </div>
@@ -174,7 +183,7 @@ function ProgressionTable({ rows, tz, totalCount }) {
                 <TableHead className={reportTableHeadClass}>Latest program</TableHead>
                 <TableHead className={reportTableHeadClass}>Teachers</TableHead>
                 <TableHead className={cn(reportTableHeadClass, 'text-right')}>Intro to latest step</TableHead>
-                <TableHead className={cn(reportTableHeadClass, 'text-right')}>Lessons left</TableHead>
+                <TableHead className={cn(reportTableHeadClass, 'text-right')}>Left to schedule</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>

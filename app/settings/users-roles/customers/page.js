@@ -32,6 +32,8 @@ import {
 } from '@/lib/customer-active-filter-chips'
 import CustomerActiveFiltersBar from '@/components/customers/CustomerActiveFiltersBar'
 import { usePurchaseFilterOptions } from '@/lib/hooks/usePurchaseFilterOptions'
+import { useSessionServiceOptions } from '@/lib/hooks/useSessionServiceOptions'
+import { usesSessionServices } from '@/lib/session-filter'
 import { formatReasonLabel, normalizeConditionsForForm } from '@/lib/dynamic-list-normalize'
 import { extractLeadReasonsList } from '@/lib/workflow-normalize'
 import {
@@ -548,6 +550,7 @@ function CustomersPageInner() {
   const purchaseOptions = usePurchaseFilterOptions(
     JSON.stringify(filters?.conditions ?? []).includes('purchase.'),
   )
+  const sessionServices = useSessionServiceOptions(usesSessionServices(filters?.conditions))
   const isFiltered = hasActiveCustomerFilters({
     ...filters,
     search: debouncedSearch,
@@ -567,6 +570,7 @@ function CustomersPageInner() {
           leadReasons,
           eventTypes: purchaseOptions.eventTypes,
           products: purchaseOptions.products,
+          sessionServices,
           search: debouncedSearch,
         },
       ),
@@ -580,6 +584,7 @@ function CustomersPageInner() {
       packages,
       leadReasons,
       purchaseOptions,
+      sessionServices,
       debouncedSearch,
     ],
   )
