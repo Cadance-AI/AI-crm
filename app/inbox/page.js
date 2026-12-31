@@ -105,6 +105,9 @@ function inboxFilterParamForType(contactTypeLabel) {
  * An optimistic bubble (client id) that history hasn't confirmed yet — no server copy
  * with the same text / subject sent around the same time.
  */
+/** Texts and website chat messages load together, as one paged list. */
+const isTextMessage = (m) => m.channel === 'SMS' || m.channel === 'Web'
+
 function isOptimisticUnconfirmed(message, serverMessages) {
   if (/^[a-f\d]{24}$/i.test(String(message.id))) return false
   const sentAt = new Date(message.timestamp).getTime()
@@ -443,7 +446,8 @@ function InboxPageContent() {
           lastInboundAt: conv.lastInboundAt || null,
           unread: 0,
           // Call-only Others open on the Call tab; everyone else stays on SMS.
-          channel: String(conv.channel || '').toLowerCase() === 'call' ? 'Call' : 'SMS',
+          channel:
+            String(conv.channel || '').toLowerCase() === 'call' ? 'Call' : conv.lastChannel === 'web' ? 'Web' : 'SMS',
         }
         const prev = smsById.get(convId)
         if (!prev || new Date(conv.lastMessageAt || 0) > new Date(prev.timestamp || 0)) {
@@ -1243,7 +1247,19 @@ function InboxPageContent() {
     else setSmsSending(true)
 
     try {
-      if (isTalkToAssistant) {
+      if (effectiveChannel === 'Web') {
+        const result = await api.post('/api/web-chat/reply', {
+          contactID: fallbackContact.id || leadData?._id,
+          message: personalizedContent,
+        })
+        if (!result.success) {
+          revertOptimisticMessage(convId, messageId)
+          toast.error({ title: 'Reply not sent', message: result.error || 'Could not send to the website chat.' })
+          return false
+        }
+        markAiPausedAfterStaffSend(convId, leadData)
+        return true
+      } else if (isTalkToAssistant) {
         const fromNumber =
           leadData?.phoneNumber ||
           fallbackContact?.phoneNumber ||
@@ -1417,7 +1433,7 @@ function InboxPageContent() {
       console.error('Failed to queue message:', e)
       revertOptimisticMessage(convId, messageId)
       toast.error({
-        title: effectiveChannel === 'Email' ? 'Email not sent' : 'SMS not sent',
+        title: effectiveChannel === 'Email' ? 'Email not sent' : effectiveChannel === 'Web' ? 'Reply not sent' : 'SMS not sent',
         message: 'Something went wrong. Please try again.',
       })
       return false
@@ -1625,7 +1641,7 @@ function InboxPageContent() {
       )
       setThreadMessages((prev) => {
         const existing = prev[conversationId] || []
-        const smsOnly = existing.filter((m) => m.channel === 'SMS')
+        const smsOnly = existing.filter(isTextMessage)
         const callOnly = existing.filter((m) => m.channel === 'Call')
         // A just-sent email is queued — keep its bubble until history has it.
         const pendingEmail = existing.filter(
@@ -1740,7 +1756,7 @@ function InboxPageContent() {
 
       setThreadMessages((prev) => {
         const existing = prev[conversationId] || []
-        const smsOnly = existing.filter((m) => m.channel === 'SMS')
+        const smsOnly = existing.filter(isTextMessage)
         const emailOnly = existing.filter((m) => m.channel === 'Email')
         // Keep recording flags if a later refresh races ahead of Twilio webhook.
         const priorCalls = existing.filter((m) => m.channel === 'Call')
@@ -2041,7 +2057,7 @@ function InboxPageContent() {
         return {
           ...prev,
           [convId]: mergeThreadByTimestamp(
-            withoutDup.filter((m) => m.channel === 'SMS'),
+            withoutDup.filter(isTextMessage),
             withoutDup.filter((m) => m.channel === 'Email'),
             [...withoutDup.filter((m) => m.channel === 'Call'), callMsg],
           ),
@@ -2183,7 +2199,7 @@ function InboxPageContent() {
         content: m.message,
         mediaUrl: Array.isArray(m.mediaUrl) && m.mediaUrl.length ? m.mediaUrl : undefined,
         timestamp: m.createdAt,
-        channel: 'SMS',
+        channel: m.channel === 'web' ? 'Web' : 'SMS',
         // So a message to / from a household member's number can be labelled as theirs.
         from: m.from,
         to: m.to,
@@ -2194,7 +2210,7 @@ function InboxPageContent() {
         const existingEmail = existing.filter((m) => m.channel === 'Email')
         const existingCall = existing.filter((m) => m.channel === 'Call')
         // Keep optimistic SMS (non-ObjectId ids) on page-1 refresh until they appear in history.
-        const existingSms = existing.filter((m) => m.channel === 'SMS')
+        const existingSms = existing.filter(isTextMessage)
         const optimisticSms =
           page === 1
             ? existingSms.filter((m) => isOptimisticUnconfirmed(m, mapped))

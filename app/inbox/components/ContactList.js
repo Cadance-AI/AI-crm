@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { CalendarClock, Hash, Mail, Plus, Search, SlidersHorizontal, Users } from 'lucide-react'
+import { CalendarClock, Globe, Hash, Mail, Plus, Search, SlidersHorizontal, Users } from 'lucide-react'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { cn, getInitials, getContactDisplayName } from '@/lib/utils'
 import { toStudioLocalDate } from '@/lib/studioLocalDate'
@@ -412,6 +412,7 @@ export default function ContactList({
                           )}
                         >
                           {conv.channel === 'Email' && <Mail className="h-3 w-3 shrink-0 opacity-70" aria-label="Email" />}
+                          {conv.channel === 'Web' && <Globe className="h-3 w-3 shrink-0 opacity-70" aria-label="Website chat" />}
                           <span className="truncate">{conv.lastMessage || 'No messages yet'}</span>
                         </span>
                         {showType && (

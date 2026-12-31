@@ -11,7 +11,8 @@ import MessageInput from './MessageInput'
 import EmailMessageInput from './EmailMessageInput'
 import CallMessageInput from './CallMessageInput'
 import CallLogList from './CallLogList'
-import ConversationChannelTabs from './ConversationChannelTabs'
+import WebChatInput from './WebChatInput'
+import ConversationChannelTabs, { WEB_CHAT_TAB } from './ConversationChannelTabs'
 import { ScaledInboxHtmlEmail, shouldRenderEmailAsRichHtml } from './InboxHtmlEmailFrame'
 import { htmlToPlainText, emailBodyToPlainText } from '@/lib/emailSend'
 import { cn } from '@/lib/utils'
@@ -25,7 +26,7 @@ import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import remarkBreaks from 'remark-breaks'
 
-const TAB_CHANNEL_MAP = { 'E-mail': 'Email', SMS: 'SMS', Call: 'Call' }
+const TAB_CHANNEL_MAP = { 'E-mail': 'Email', SMS: 'SMS', Call: 'Call', [WEB_CHAT_TAB]: 'Web' }
 
 /** Customers and teachers have a profile page; leads only have the side panel. */
 function profileHref(contact) {
@@ -44,6 +45,7 @@ function defaultChannelTab(conversation) {
   if (!conversation) return 'SMS'
   if (conversation.channel === 'Email') return 'E-mail'
   if (conversation.channel === 'Call') return 'Call'
+  if (conversation.channel === 'Web') return WEB_CHAT_TAB
   return 'SMS'
 }
 
@@ -187,6 +189,8 @@ export default function ConversationView({
   const handleTabChange = (tab) => {
     setActiveTab(tab)
   }
+
+  const showWebChat = conversation?.channel === 'Web' || (messages || []).some((m) => m.channel === 'Web')
 
   const callMessages = (messages || [])
     .filter((m) => m.channel === 'Call')
@@ -416,7 +420,7 @@ export default function ConversationView({
           </form>
         )}
 
-        <ConversationChannelTabs activeTab={activeTab} onTabChange={handleTabChange} />
+        <ConversationChannelTabs activeTab={activeTab} onTabChange={handleTabChange} showWebChat={showWebChat} />
       </div>
 
       {/* Messages / call logs */}
@@ -703,6 +707,8 @@ export default function ConversationView({
               </p>
             </div>
           )
+        ) : activeTab === WEB_CHAT_TAB ? (
+          <WebChatInput key={conversation?.id} onSendMessage={onSendMessage} sending={smsSending} />
         ) : (
           <MessageInput onSendMessage={sendToRecipient} channel="SMS" sending={smsSending} />
         )}

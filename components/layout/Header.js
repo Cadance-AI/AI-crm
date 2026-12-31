@@ -204,6 +204,9 @@ const INBOX_FILTERS = [
   { value: "other", label: "Other", countKey: "other" },
 ];
 
+/** On narrow screens the tabs scroll sideways, so the open one could sit out of view. */
+const showActiveTab = (node) => node?.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+
 export default function Header({
   title,
   subtitle,
@@ -254,7 +257,7 @@ export default function Header({
     : null;
   const rawMessagingView = searchParams?.get("view");
   const aiMessagingView = isAIMessaging
-    ? ["prompt", "knowledge-base", "playbook"].includes(rawMessagingView)
+    ? ["prompt", "knowledge-base", "playbook", "website-chat"].includes(rawMessagingView)
       ? rawMessagingView
       : "prompt"
     : null;
@@ -427,12 +430,14 @@ export default function Header({
                     { value: "prompt", label: "Prompt" },
                     { value: "knowledge-base", label: "Knowledge base" },
                     { value: "playbook", label: "Conversation playbook" },
+                    { value: "website-chat", label: "Website chat" },
                   ].map(({ value, label }) => {
                     const isActive = aiMessagingView === value;
                     return (
                       <button
                         key={value}
                         type="button"
+                        ref={isActive ? showActiveTab : undefined}
                         onClick={() => setAIMessagingView(value)}
                         className={cn(
                           "whitespace-nowrap text-sm font-medium transition-colors duration-200",

@@ -6,12 +6,13 @@ import MainLayout from '@/components/layout/MainLayout'
 import { Tabs } from '@/components/ui/tabs'
 import DocumentLibraryTab from './components/DocumentLibraryTab'
 import SmsPromptTab from './components/SmsPromptTab'
+import WebsiteChatTab from './components/WebsiteChatTab'
 import {
   normalizeWorkingLocation,
   workingLocationQueryParam,
 } from '@/app/ai-automation/ai-calling/components/locationScope'
 
-const VALID_VIEWS = ['prompt', 'knowledge-base', 'playbook']
+const VALID_VIEWS = ['prompt', 'knowledge-base', 'playbook', 'website-chat']
 
 function AiMessagingPageInner() {
   const router = useRouter()
@@ -54,6 +55,9 @@ function AiMessagingPageInner() {
     if (activeTab === 'playbook') {
       return 'Manage conversation playbooks so the AI messaging agent matches your tone and pacing.'
     }
+    if (activeTab === 'website-chat') {
+      return 'Put the AI messaging agent on your website, so visitors can chat with it.'
+    }
     return 'Manage system prompts for the AI messaging agent.'
   }, [activeTab])
 
@@ -89,6 +93,7 @@ function AiMessagingPageInner() {
             entityLabel="playbook"
             entityPlural="playbooks"
           />
+          <WebsiteChatTab activeView={activeTab} workingLocationID={workingLocationID} />
         </Tabs>
       </div>
     </MainLayout>

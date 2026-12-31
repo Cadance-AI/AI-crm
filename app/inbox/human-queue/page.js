@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   ChevronDown,
   Clock3,
+  Globe,
   Headphones,
   Mail,
   MessageSquare,
@@ -72,6 +73,11 @@ const CALLBACK_CHANNEL_META = {
     label: 'Email',
     icon: Mail,
     className: 'bg-[var(--studio-primary-light)] text-[var(--studio-primary)]',
+  },
+  web: {
+    label: 'Website chat',
+    icon: Globe,
+    className: 'bg-muted text-foreground',
   },
 }
 

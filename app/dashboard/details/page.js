@@ -33,6 +33,7 @@ const LEAD_SOURCE_TO_UPLOAD_TYPE = {
   'Incoming Email': 'incoming_email',
   WhatsApp: 'incoming_whatsapp',
   'Incoming Call': 'incoming_call',
+  'Website Chat': 'web_chat',
 }
 
 const EMPTY_FILTERS = {

@@ -8,6 +8,7 @@ import { Label } from '@/components/ui/label'
 import api, { getApiBaseUrl } from '@/lib/api'
 import { getEffectiveBranch } from '@/lib/auth'
 import { toast } from '@/components/ui/toast'
+import { CUSTOM_FONT, DARK, LIGHT, SYSTEM_FONTS, WEB_FONTS, contrastRatio, isDark } from '@/lib/embed-style'
 
 const FORMATS = [
   {
@@ -27,29 +28,7 @@ const FORMATS = [
   },
 ]
 
-const LIGHT = { bg: '#ffffff', text: '#1f1421' }
-const DARK = { bg: '#1c1120', text: '#fbf6ee' }
-
-const SYSTEM_FONTS = ['Arial', 'Georgia', 'Helvetica', 'Times New Roman', 'Verdana']
-// Keep in step with WEB_FONTS in the backend's classBookingWidget.js, which loads these.
-const WEB_FONTS = ['Fraunces', 'Inter', 'Lato', 'Lora', 'Montserrat', 'Nunito', 'Open Sans', 'Playfair Display', 'Poppins', 'Raleway', 'Roboto']
-const CUSTOM_FONT = '__custom'
-
-function luminance(hex) {
-  const channel = (i) => {
-    const c = parseInt(hex.slice(i, i + 2), 16) / 255
-    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
-  }
-  return 0.2126 * channel(1) + 0.7152 * channel(3) + 0.0722 * channel(5)
-}
-
-/** WCAG contrast of two #rrggbb colours: 4.5 is the usual floor for body text. */
-export function contrastRatio(a, b) {
-  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x)
-  return (hi + 0.05) / (lo + 0.05)
-}
-
-const isDark = (bg) => luminance(bg) < 0.2
+export { contrastRatio }
 
 /**
  * The snippet a studio pastes on its own website. A single location gets a plain schedule;
