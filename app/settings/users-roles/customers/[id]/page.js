@@ -57,6 +57,13 @@ import AutopayControl from "@/components/payments/AutopayControl";
 import PayInstallmentDialog from "@/components/payments/PayInstallmentDialog";
 import PaymentDueCard from "@/components/payments/PaymentDueCard";
 import api, { getApiBaseUrl } from "@/lib/api";
+import {
+  adjustPendingAmountsForDrift,
+  appendFuturePaymentRow,
+  loadFuturePaymentRows,
+  removeFuturePaymentRow,
+  updateFuturePaymentAmount,
+} from "@/lib/flexibleFuturePayments";
 import { getToken } from "@/lib/auth";
 import CancelLessonDialog from "@/components/calendar/CancelLessonDialog";
 import SendLessonListDialog from "@/components/customers/SendLessonListDialog";
@@ -1056,6 +1063,9 @@ function PaymentSchedule({
   const reconciledRef = useRef(null);
   useEffect(() => {
     if (billingType !== "flexible" || !plan || plan.status !== "active" || outstanding == null) return;
+    // A payment in progress is still in `outstanding` but not in the pending rows. That is
+    // not drift: correcting it would move the amount being charged onto a later payment.
+    if (plan.installments.some((i) => i.status === "payment_pending")) return;
     const pending = plan.installments.map((i, idx) => ({ ...i, idx })).filter((i) => i.status === "pending");
     if (pending.length === 0) return;
     const pendingSum = pending.reduce((sum, i) => sum + Number(i.amount || 0), 0);
@@ -1064,18 +1074,20 @@ function PaymentSchedule({
     const key = `${plan._id}:${pendingSum}:${outstanding}`;
     if (reconciledRef.current === key) return; // already tried this exact mismatch this session
     reconciledRef.current = key;
-    const target = Math.max(0, Number(outstanding));
-    const base = Math.floor((target / pending.length) * 100) / 100;
+    const adjusted = adjustPendingAmountsForDrift(
+      pending.map((inst) => inst.amount),
+      outstanding,
+    );
     // An installment can't be set to $0 (the API rejects it), so a paid-off balance with
     // installments still pending is not something this can heal.
-    if (base <= 0) return;
+    if (!adjusted) return;
     Promise.all(
-      pending.map((inst, i) => {
-        const amount = i === pending.length - 1 ? Number((target - base * (pending.length - 1)).toFixed(2)) : base;
-        return api.patch(`/api/payment-plan/${plan._id}/installment/${inst.idx}/due-date`, {
+      pending.flatMap((inst, i) => {
+        if (Math.abs(Number(inst.amount || 0) - adjusted[i]) <= 0.01) return [];
+        return [api.patch(`/api/payment-plan/${plan._id}/installment/${inst.idx}/due-date`, {
           dueDate: new Date(inst.dueDate).toISOString().slice(0, 10),
-          amount,
-        });
+          amount: adjusted[i],
+        })];
       }),
     ).then((results) => {
       // Reload only if something changed; reloading after a rejected update retries it forever.
@@ -1151,10 +1163,9 @@ function PaymentSchedule({
                   const isOverdue = isNextDue && new Date(inst.dueDate) < new Date();
                   const isLast = idx === plan.installments.length - 1;
                   // Flexible schedules let staff pay less than the scheduled
-                  // amount (the shortfall gets rescheduled elsewhere, see
-                  // PayInstallmentDialog) — that's an underpayment, never a
-                  // discount, so only payment_plan's genuine last-installment
-                  // rounding discount gets the badge.
+                  // amount; the remainder stays on the same installment. That is
+                  // an underpayment, never a discount — only payment_plan's
+                  // genuine last-installment rounding discount gets the badge.
                   const hasDiscount =
                     isLast && plan.installmentAmount > inst.amount && billingType !== "flexible";
                   return (
@@ -1768,9 +1779,8 @@ function AddInstallmentDialog({ open, onClose, plan, outstanding, onSuccess }) {
   // an already-scheduled payment — those get PATCHed. Rows with no `origIdx`
   // are new and get POSTed. There's no delete-installment endpoint, so an
   // already-scheduled row can be re-dated/re-amounted but not removed.
-  // Loaded rows are immediately reconciled against `target` — if the schedule
-  // had drifted from the real outstanding balance, opening this panel is
-  // what fixes it, rather than making staff notice and correct it by hand.
+  // Load the saved pending schedule as-is. Opening this panel must not rewrite
+  // a custom $200 / $600 plan just because the outstanding balance differs.
   useEffect(() => {
     if (open && plan) {
       const pending = plan.installments
@@ -1782,7 +1792,7 @@ function AddInstallmentDialog({ open, onClose, plan, outstanding, onSuccess }) {
           dueDate: new Date(inst.dueDate).toISOString().slice(0, 10),
           amount: Number(inst.amount).toFixed(2),
         }));
-      setRows(splitEvenly(pending, target));
+      setRows(loadFuturePaymentRows(pending));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, plan]);
@@ -1790,36 +1800,24 @@ function AddInstallmentDialog({ open, onClose, plan, outstanding, onSuccess }) {
   const rowsTotal = rows.reduce((sum, r) => sum + (Number(r.amount) || 0), 0);
   const amountLeft = Number((target - rowsTotal).toFixed(2));
 
-  // Adding/removing a row, or editing one row's amount, re-spreads the fixed
-  // scheduled total across the rest — same auto-balancing as the enrollment
-  // form, so a short-paid or overtyped row never has to be hand-corrected.
-  function splitEvenly(list, remaining) {
-    const base = list.length ? Math.floor((remaining / list.length) * 100) / 100 : 0;
-    return list.map((r, i) => ({
-      ...r,
-      amount: (i === list.length - 1 ? Number((remaining - base * (list.length - 1)).toFixed(2)) : base).toFixed(2),
-    }));
-  }
-
+  // A typed amount stays until staff change that same row. Adding a row only
+  // fills the new row with whatever is still left to schedule.
   function updateRow(key, field, value) {
     if (field !== "amount") {
       setRows((prev) => prev.map((r) => (r._key === key ? { ...r, [field]: value } : r)));
       return;
     }
-    setRows((prev) => {
-      const leftover = Math.max(0, target - (Number(value) || 0));
-      const others = prev.filter((r) => r._key !== key);
-      const split = splitEvenly(others, leftover);
-      return prev.map((r) => (r._key === key ? { ...r, amount: value } : split.find((o) => o._key === r._key)));
-    });
+    setRows((prev) => updateFuturePaymentAmount(prev, key, value));
   }
 
   function addRow() {
     setRows((prev) =>
-      splitEvenly(
-        [...prev, { _key: String(Date.now() + Math.random()), origIdx: null, dueDate: "", amount: "" }],
-        target,
-      ),
+      appendFuturePaymentRow(prev, target, {
+        _key: String(Date.now() + Math.random()),
+        origIdx: null,
+        dueDate: "",
+        amount: "",
+      }),
     );
   }
 
@@ -1830,7 +1828,7 @@ function AddInstallmentDialog({ open, onClose, plan, outstanding, onSuccess }) {
   // closes and the parent reloads the plan fresh.
   async function removeRow(row) {
     if (row.origIdx == null) {
-      setRows((prev) => splitEvenly(prev.filter((r) => r._key !== row._key), target));
+      setRows((prev) => removeFuturePaymentRow(prev, row._key));
       return;
     }
     if (!window.confirm(`Remove the $${Number(row.amount).toFixed(2)} payment due ${row.dueDate}?`)) return;

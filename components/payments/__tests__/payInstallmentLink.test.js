@@ -62,18 +62,29 @@ describe('Pay Installment: Share Link', () => {
     ])
   })
 
-  it('a smaller amount moves the rest to a new payment before the link is sent', async () => {
+  it('a smaller amount sends a partial link and leaves the remainder on the same installment', async () => {
     const { onClose } = open()
     fireEvent.change(amountInput(), { target: { value: '1000' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Text' }))
     fireEvent.click(screen.getByRole('button', { name: 'Send link' }))
 
     await waitFor(() => expect(onClose).toHaveBeenCalled())
-    // No other payment is pending, so the $2,730 left becomes its own payment.
-    expect(api.post).toHaveBeenCalledWith('/api/payment-plan/plan1/installment', { dueDate: '2026-12-01', amount: 2730 })
-    expect(api.patch).toHaveBeenCalledWith('/api/payment-plan/plan1/installment/1/due-date', { dueDate: '2026-12-01', amount: 1000 })
-    // The link goes out last, for the payment now set to $1,000.
-    expect(api.post.mock.calls.at(-1)[0]).toBe('/api/payment-request')
-    expect(api.post.mock.invocationCallOrder.at(-1)).toBeGreaterThan(api.patch.mock.invocationCallOrder.at(-1))
+    // Do not invent a third installment or shrink the row before send.
+    expect(api.post).not.toHaveBeenCalledWith(
+      expect.stringMatching(/\/api\/payment-plan\/.+\/installment$/),
+      expect.anything(),
+    )
+    expect(api.patch).not.toHaveBeenCalled()
+    expect(api.post).toHaveBeenCalledWith('/api/payment-request', {
+      customerID: 'c1',
+      target: {
+        kind: 'installment',
+        paymentPlanID: 'plan1',
+        installmentIndex: 1,
+        amount: 1000,
+      },
+      channel: 'sms',
+    })
   })
 
   it('will not send a link for more than the payment', () => {
