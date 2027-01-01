@@ -1,174 +1,110 @@
-/**
- * Cadance Billing V1 — catalog and invoice math from the product SS.
- * One Core subscription + optional Kira add-on, priced per location.
- * This powers the Account & Billing UI and counters.
- */
+export const PLAN_CATALOG = [
+  {
+    id: 'starter',
+    name: 'Starter',
+    price: '$299/mo',
+    seats: '3 seats',
+    aiCalls: '2,000 AI calls',
+    includes: ['CRM Pipeline', 'Inbox', 'Basic Integrations'],
+  },
+  {
+    id: 'growth',
+    name: 'Growth',
+    price: '$699/mo',
+    seats: '10 seats',
+    aiCalls: '10,000 AI calls',
+    includes: ['CRM + AI Agent', 'Human Queue', 'Meta + HubSpot Sync'],
+  },
+  {
+    id: 'scale',
+    name: 'Scale',
+    price: '$1,499/mo',
+    seats: 'Unlimited seats',
+    aiCalls: '35,000 AI calls',
+    includes: ['White-label', 'Priority Support', 'Advanced Reporting'],
+  },
+]
 
-export const CORE = {
-  id: 'core',
-  name: 'Core',
-  kind: 'subscription',
-  pricePerLocation: 399,
-  outboundSmsIncluded: 3000,
-  callMinutesIncluded: 1000,
-  description: 'The CRM. Includes 3,000 outbound SMS segments per billing cycle.',
-  includes: [
-    'Full CRM for the studio',
-    '3,000 outbound SMS segments per location / cycle',
-    'Inbound + outbound SMS tracked',
-    'Call minutes tracked (no voice charge in V1)',
-  ],
-}
+export const INITIAL_CUSTOMERS = [
+  {
+    id: 'cust-1001',
+    studioName: 'Miami Dance Collective',
+    owner: 'Sarah Mills',
+    email: 'ops@miamidancecollective.com',
+    plan: 'Scale',
+    monthlyAmount: 1499,
+    status: 'Active',
+    seatsUsed: 18,
+    seatsLimit: 999,
+    aiCallsUsed: 21240,
+    aiCallsLimit: 35000,
+    importedLeads: 1860,
+    activeIntegrations: ['Meta', 'HubSpot'],
+    nextBillingDate: '2026-05-03T00:00:00.000Z',
+    paymentMethod: 'Visa •••• 4242',
+  },
+  {
+    id: 'cust-1002',
+    studioName: 'Austin Rhythm Academy',
+    owner: 'David Chen',
+    email: 'billing@austinrhythm.co',
+    plan: 'Growth',
+    monthlyAmount: 699,
+    status: 'Active',
+    seatsUsed: 8,
+    seatsLimit: 10,
+    aiCallsUsed: 6840,
+    aiCallsLimit: 10000,
+    importedLeads: 924,
+    activeIntegrations: ['Meta'],
+    nextBillingDate: '2026-04-29T00:00:00.000Z',
+    paymentMethod: 'Mastercard •••• 1188',
+  },
+  {
+    id: 'cust-1003',
+    studioName: 'LA Movement Hub',
+    owner: 'Priya Shah',
+    email: 'accounts@lamovementhub.com',
+    plan: 'Starter',
+    monthlyAmount: 299,
+    status: 'Past Due',
+    seatsUsed: 3,
+    seatsLimit: 3,
+    aiCallsUsed: 2230,
+    aiCallsLimit: 2000,
+    importedLeads: 320,
+    activeIntegrations: ['HubSpot'],
+    nextBillingDate: '2026-04-12T00:00:00.000Z',
+    paymentMethod: 'Amex •••• 7722',
+  },
+  {
+    id: 'cust-1004',
+    studioName: 'Dallas Kids Dance',
+    owner: 'Noah Carter',
+    email: 'owner@dallaskidsdance.com',
+    plan: 'Growth',
+    monthlyAmount: 699,
+    status: 'Trial',
+    seatsUsed: 4,
+    seatsLimit: 10,
+    aiCallsUsed: 780,
+    aiCallsLimit: 10000,
+    importedLeads: 104,
+    activeIntegrations: [],
+    nextBillingDate: '2026-05-18T00:00:00.000Z',
+    paymentMethod: 'No card yet',
+  },
+]
 
-export const KIRA = {
-  id: 'kira',
-  name: 'Kira',
-  kind: 'add_on',
-  pricePerLocation: 299,
-  outboundSmsIncluded: 1000,
-  callMinutesIncluded: 500,
-  description:
-    'Optional AI texting and calling. Adds 1,000 outbound SMS segments per cycle, for 4,000 total with Core.',
-  includes: [
-    'AI texting and calling (Kira)',
-    '+1,000 outbound SMS segments per location / cycle',
-    'Same add-on structure for future agents',
-  ],
-}
+export const INVOICES = [
+  { id: 'INV-4821', customer: 'Miami Dance Collective', amount: 1499, status: 'Paid', dueDate: '2026-04-03T00:00:00.000Z' },
+  { id: 'INV-4822', customer: 'Austin Rhythm Academy', amount: 699, status: 'Paid', dueDate: '2026-03-29T00:00:00.000Z' },
+  { id: 'INV-4823', customer: 'LA Movement Hub', amount: 299, status: 'Overdue', dueDate: '2026-04-12T00:00:00.000Z' },
+  { id: 'INV-4824', customer: 'Dallas Kids Dance', amount: 0, status: 'Trial', dueDate: '2026-05-18T00:00:00.000Z' },
+]
 
-/** @deprecated use CORE / KIRA — kept so older imports do not break */
-export const PLAN_CATALOG = [CORE, KIRA]
-
-export const SMS_OVERAGE_RATE = 0.03
-/** Temporary purchase price until the owner can edit the catalog. */
-export const CALL_MINUTE_RATE = 0.05
-export const CREDIT_PURCHASE_MIN = 10
-export const CREDIT_PURCHASE_MAX = 10000
-
-/** Mirrors the backend quote: a charge that would fall below the minimum gets one more credit. */
-export function creditQuote(kind, amount, rates = {}) {
-  const paid = Math.round(Number(amount) * 100) / 100
-  if (!Number.isFinite(paid)) return null
-  if (kind !== 'sms' && kind !== 'minutes') return null
-  const rate = kind === 'sms'
-    ? Number(rates.smsSegment ?? rates.smsOverageRate ?? SMS_OVERAGE_RATE)
-    : Number(rates.callMinute ?? rates.callMinuteRate ?? CALL_MINUTE_RATE)
-  if (!(rate > 0)) return null
-  const minimum = Number(rates.minimum ?? rates.creditPurchaseMin ?? CREDIT_PURCHASE_MIN)
-  const maximum = Number(rates.maximum ?? rates.creditPurchaseMax ?? CREDIT_PURCHASE_MAX)
-  const chargeFor = (count) => Math.round(count * rate * 100) / 100
-  let quantity = Math.floor((paid + 1e-9) / rate)
-  if (quantity > 0 && paid >= minimum && chargeFor(quantity) < minimum) {
-    const next = Math.max(quantity + 1, Math.ceil(minimum / rate - 1e-9))
-    if (chargeFor(next) <= maximum) quantity = next
-  }
-  return { kind, quantity, unit: kind === 'sms' ? 'segments' : 'minutes', rate, charge: chargeFor(quantity) }
-}
-
-const roundMoney = (value) => Math.round((Number(value || 0) + Number.EPSILON) * 100) / 100
-
-/** Same discount rules as the backend: a fixed discount comes off Core first, then Kira. */
-export function locationDiscount({ core = 0, kira = 0, discountType, discountValue } = {}) {
-  const value = Number(discountValue) || 0
-  if (value <= 0) return 0
-  if (discountType === 'percentage') {
-    const keep = 1 - Math.min(100, value) / 100
-    return roundMoney(core - roundMoney(core * keep) + kira - roundMoney(kira * keep))
-  }
-  if (discountType === 'fixed') return roundMoney(Math.min(core + kira, value))
-  return 0
-}
-
-export function discountLine({ amount, discountType, discountValue }) {
-  const label = discountType === 'percentage'
-    ? `Discount (${Math.min(100, Number(discountValue))}% off Core and Kira)`
-    : `Discount ($${Number(discountValue).toFixed(2)} off each location)`
-  return { id: 'discount', label, amount: -roundMoney(amount) }
-}
-
-export function outboundSmsAllowance({ kiraEnabled = false, catalog = null } = {}) {
-  const core = catalog?.core?.outboundSmsIncluded ?? CORE.outboundSmsIncluded
-  const kira = catalog?.kira?.outboundSmsIncluded ?? KIRA.outboundSmsIncluded
-  return core + (kiraEnabled ? kira : 0)
-}
-
-/**
- * Invoice lines for one billing cycle, per the V1 SS.
- * Voice minutes are tracked elsewhere; they never appear as a charge here.
- */
-export function buildCadanceInvoicePreview({
-  locationCount = 1,
-  kiraEnabled = false,
-  outboundSmsUsed = 0,
-  catalog = null,
-  overageSegments = null,
-  discountType = 'none',
-  discountValue = 0,
-} = {}) {
-  const locations = Math.max(0, Number(locationCount) || 0)
-  const smsUsed = Math.max(0, Number(outboundSmsUsed) || 0)
-  const corePrice = Number(catalog?.core?.pricePerLocation ?? CORE.pricePerLocation)
-  const kiraPrice = Number(catalog?.kira?.pricePerLocation ?? KIRA.pricePerLocation)
-  const smsRate = Number(catalog?.smsOverageRate ?? SMS_OVERAGE_RATE)
-  const perLocationAllowance = outboundSmsAllowance({ kiraEnabled, catalog })
-  // Spec example is per location; N locations get N × the cycle allowance.
-  const totalAllowance = perLocationAllowance * Math.max(locations, 1)
-  // The backend counts overage per studio, so its figure wins when it is available.
-  const overage = overageSegments != null ? Math.max(0, Number(overageSegments) || 0) : Math.max(0, smsUsed - totalAllowance)
-  const overageAmount = Number((overage * smsRate).toFixed(2))
-
-  const lines = [
-    {
-      id: 'core',
-      label: `Core subscription × ${locations} location${locations === 1 ? '' : 's'}`,
-      amount: Number((corePrice * locations).toFixed(2)),
-    },
-  ]
-  if (kiraEnabled) {
-    lines.push({
-      id: 'kira',
-      label: `Kira add-on × ${locations} location${locations === 1 ? '' : 's'}`,
-      amount: Number((kiraPrice * locations).toFixed(2)),
-    })
-  }
-  const discount = roundMoney(locations * locationDiscount({
-    core: corePrice,
-    kira: kiraEnabled ? kiraPrice : 0,
-    discountType,
-    discountValue,
-  }))
-  if (discount > 0) lines.push(discountLine({ amount: discount, discountType, discountValue }))
-  if (overage > 0) {
-    lines.push({
-      id: 'sms-overage',
-      label: `SMS overage (${overage.toLocaleString()} segments × $${smsRate.toFixed(2)})`,
-      amount: overageAmount,
-    })
-  }
-
-  const total = Number(lines.reduce((sum, line) => sum + line.amount, 0).toFixed(2))
-
-  return {
-    lines,
-    total,
-    discount,
-    totalAllowance,
-    overageSegments: overage,
-    overageAmount,
-    voiceCharge: 0,
-  }
-}
-
-export const INITIAL_CUSTOMERS = []
-export const INVOICES = []
-
-export function formatMoney(value, { cents = false } = {}) {
-  return new Intl.NumberFormat('en-US', {
-    style: 'currency',
-    currency: 'USD',
-    maximumFractionDigits: cents ? 2 : 0,
-    minimumFractionDigits: cents ? 2 : 0,
-  }).format(Number(value) || 0)
+export function formatMoney(value) {
+  return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(value)
 }
 
 export function formatDate(value) {

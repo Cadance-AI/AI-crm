@@ -4,7 +4,6 @@ import { useState, useEffect } from 'react'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
-import { TrialPhoneHint } from '@/components/trial/TrialRestrictionNotice'
 import { Badge } from '@/components/ui/badge'
 import { Building2 } from 'lucide-react'
 import api from '@/lib/api'
@@ -783,7 +782,6 @@ export default function LocationsDialog({ open, onClose, locations = [], onRefre
                     onChange={(e) => setEditingLocation((p) => ({ ...p, phoneNumber: e.target.value }))}
                     placeholder="+15551234567"
                   />
-                  <TrialPhoneHint />
                   {editingLocation.phoneStatus === 'error' && editingLocation.phoneLastError && (
                     <p className="mt-1.5 text-xs text-destructive">{editingLocation.phoneLastError}</p>
                   )}

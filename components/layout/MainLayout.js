@@ -1,21 +1,15 @@
 'use client'
 
-import { Suspense, useEffect, useRef, useState } from 'react'
+import { Suspense, useEffect, useState } from 'react'
 import { useRouter, usePathname } from 'next/navigation'
 import { isAuthenticated, refreshSession } from '@/lib/auth'
 import { canAccessRoute, getDefaultRedirect } from '@/lib/permissions'
-import { rememberCheckoutReturn } from '@/lib/checkoutReturn'
 import { Menu } from 'lucide-react'
 import { useToast } from '@/components/ui/toast'
 import { Button } from '@/components/ui/button'
 import Sidebar from './Sidebar'
 import Header from './Header'
 import { cn } from '@/lib/utils'
-import { useTrial } from '@/lib/hooks/useTrial'
-import { UPGRADE_PATH } from '@/lib/trial'
-import TrialLockScreen from '@/components/trial/TrialLockScreen'
-import { PlanSkeleton } from '@/components/trial/TrialFeedback'
-import TrialRestrictionNotice from '@/components/trial/TrialRestrictionNotice'
 
 export default function MainLayout({
   children,
@@ -43,7 +37,6 @@ export default function MainLayout({
 
     if (!authenticated) {
       setAuthorized(false)
-      rememberCheckoutReturn()
       router.push('/auth/login')
       return
     }
@@ -102,31 +95,11 @@ export default function MainLayout({
     return () => window.removeEventListener('branch-change', handleBranchChange)
   }, [])
 
-  const trial = useTrial(isAuth)
-  const wasLocked = useRef(false)
-  useEffect(() => {
-    if (trial.locked) wasLocked.current = true
-    // Pages loaded while locked hold failed requests, so start clean once unlocked.
-    else if (wasLocked.current && trial.loaded && pathname !== UPGRADE_PATH) window.location.reload()
-  }, [trial.locked, trial.loaded, pathname])
-
   // Show nothing until client-side hydration is complete, and nothing at all
   // for a route the user can't access — otherwise the sidebar, header and full
   // page body paint for a frame before router.push lands.
   if (!isClient || !isAuth || !authorized) {
     return null
-  }
-
-  // The upgrade page stays mounted in one place so a checkout return is handled once.
-  if ((pathname === UPGRADE_PATH && !trial.loaded) || trial.checking) {
-    return (
-      <div className="min-h-screen bg-background px-4 py-16">
-        <PlanSkeleton />
-      </div>
-    )
-  }
-  if (trial.locked || (pathname === UPGRADE_PATH && wasLocked.current)) {
-    return <TrialLockScreen />
   }
 
   return (
@@ -160,7 +133,6 @@ export default function MainLayout({
             />
           </Suspense>
         )}
-        <TrialRestrictionNotice pathname={pathname} status={trial.status} />
         <main
           className={cn(
             'flex-1 min-h-0 overflow-y-auto scrollbar-hide bg-background px-3 py-3 sm:px-4 sm:py-4 lg:px-2',

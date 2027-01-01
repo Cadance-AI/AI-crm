@@ -3,8 +3,7 @@
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { login } from '@/lib/auth'
-import { canAccessRoute, getDefaultRedirect } from '@/lib/permissions'
-import { takeCheckoutReturn } from '@/lib/checkoutReturn'
+import { getDefaultRedirect } from '@/lib/permissions'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -25,12 +24,6 @@ export default function LoginPage() {
     const result = await login(email, password)
 
     if (result.success) {
-      const checkoutReturn = takeCheckoutReturn()
-      if (checkoutReturn && canAccessRoute('/settings/billing')) {
-        // A full load keeps the billing page's payment notice from being reset mid-navigation.
-        window.location.assign(checkoutReturn)
-        return
-      }
       router.push(getDefaultRedirect())
     } else {
       setError(result.error || 'Login failed')

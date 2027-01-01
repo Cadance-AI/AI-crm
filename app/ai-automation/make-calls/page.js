@@ -3,7 +3,6 @@
 import { useState, useEffect, useCallback, useMemo } from 'react'
 import { PhoneCall, ListChecks, CheckCircle2, User, FileText, Bot } from 'lucide-react'
 import MainLayout from '@/components/layout/MainLayout'
-import AiAccessNotice from '@/components/billing/AiAccessNotice'
 import { Input } from '@/components/ui/input'
 import SearchInput from '@/components/ui/search-input'
 import { Button } from '@/components/ui/button'
@@ -520,12 +519,10 @@ export default function MakeCallsPage() {
       setLaunching(true)
       const result = await api.post('/api/ai-calling/', payload)
       if (result.success) {
-        const launched = result.data?.launched ?? leadsPayload.length
-        const skipped = result.data?.skipped || 0
         toast.success('AI calls launched', {
-          description:
-            `${launched} ${launched === 1 ? 'call has' : 'calls have'} been scheduled.` +
-            (skipped ? ` ${skipped} not called: ${result.data.skippedReason}` : ''),
+          description: `${leadsPayload.length} call${
+            leadsPayload.length > 1 ? 's' : ''
+          } have been scheduled.`,
         })
         resetFlow()
       } else {
@@ -549,7 +546,6 @@ export default function MakeCallsPage() {
       subtitle="Move through a guided 4‑step flow to schedule AI-powered outbound calls."
     >
       <div className="w-full">
-        <AiAccessNotice />
         {/* Configure wizard */}
         <div className="rounded-xl border border-border bg-card p-4 lg:p-6 shadow-sm h-full flex flex-col">
           <div className="flex items-start justify-between gap-3 mb-4">

@@ -12,8 +12,6 @@ import { loadCachedStudioTimezone, resolveStudioTimezone } from '@/lib/hooks/use
 import { getStudioTimezone } from '@/lib/studioTimezone'
 import TerminalChargeTracker from '@/components/payments/TerminalChargeTracker'
 import LiveCallHost from '@/components/human-queue/LiveCallHost'
-import { useTrial } from '@/lib/hooks/useTrial'
-import { isPublicRoute } from '@/lib/permissions'
 import HelpChat from '@/components/help-chat/HelpChat'
 
 // Pages format dates while they render, so the studio timezone has to be known before
@@ -68,10 +66,6 @@ function useNoWheelOnNumberInputs() {
 }
 
 function BackgroundHosts() {
-  const pathname = usePathname() || ''
-  const inApp = !isPublicRoute(pathname) && !pathname.startsWith('/owner')
-  const { locked } = useTrial(inApp)
-  if (locked) return null
   return (
     <>
       <TerminalChargeTracker />

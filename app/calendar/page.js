@@ -8,7 +8,6 @@ import dayGridPlugin from "@fullcalendar/daygrid";
 import timeGridPlugin from "@fullcalendar/timegrid";
 import interactionPlugin from "@fullcalendar/interaction";
 import MainLayout from "@/components/layout/MainLayout";
-import { trialErrorCode } from "@/lib/trial";
 import Link from "next/link";
 import { CalendarDays, ChevronLeft, ChevronRight, ChevronDown, Settings2 } from "lucide-react";
 import AppointmentComposerPanel from "./components/AppointmentComposerPanel";
@@ -3676,8 +3675,6 @@ function CalendarPageInner() {
           }
           return;
         }
-        // The lock screen reloads the page once access is restored.
-        if (trialErrorCode(res) === "TRIAL_LOCKED") return;
         // api.get() never rejects — a failed request just resolves with
         // success:false — so this branch (not a .catch) is what previously ran
         // silently on failure, leaving slotAlignMins/customSlotMins stuck on
